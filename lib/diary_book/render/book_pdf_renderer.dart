@@ -7,6 +7,7 @@ import 'package:pdf/widgets.dart' as pw;
 import '../book_input.dart';
 import '../book_layout.dart';
 import '../book_spec.dart';
+import '../page_templates.dart';
 
 /// [BookLayout] → PDF. 배치는 레이아웃 엔진이 정한 mm 좌표를 그대로 옮겨
 /// 그리기만 한다(미리보기와 나중의 인쇄용 파일이 같은 렌더러를 쓴다).
@@ -46,12 +47,17 @@ class BookPalette {
   /// 공유 이미지 하단 표시 글자 — 앱의 textSecondary(#4A5562)를 크림 종이
   /// (#FFF8EC) 위에 60% 투명도로 얹은 색(미리 섞어 둠 — 작고 옅게).
   static const shareFooter = PdfColor.fromInt(0xFF929699);
+
+  /// 3:4 판에서 공책형 쪽 바깥 바탕(크림 계열, 쪽보다 아주 조금 진하게)과
+  /// 쪽 둘레의 아주 옅은 테두리(그림자 없음) — 6차 M-1.
+  static const canvasPaper = creamFrame;
+  static const pageEdge = PdfColor.fromInt(0xFFE9DDC6);
 }
 
 const double _mm = PdfPageFormat.mm;
 
 /// 렌더러 버전 — 그리는 방식이 바뀌면 올려서 캐시된 미리보기를 무효화한다.
-const int kBookRendererVersion = 4;
+const int kBookRendererVersion = 5;
 
 /// 공유 이미지 하단 표시 글자 크기(pt) — 쪽 안쪽 하단 여백(원고지 아래, 안전
 /// 영역 안, 쪽 번호 자리)에 작게.
@@ -68,6 +74,7 @@ Future<Uint8List> renderBookPdf(
   BookRenderProgress? onProgress,
   bool pageNumbers = true,
   String? shareFooter,
+  DiaryPageCanvas? canvas,
 }) async {
   final hand = pw.Font.ttf(ByteData.sublistView(fonts.handwriting));
   final label = pw.Font.ttf(ByteData.sublistView(fonts.label));
@@ -80,7 +87,11 @@ Future<Uint8List> renderBookPdf(
     shareFooter: shareFooter,
   );
   final doc = pw.Document(title: layout.pages.whereType<CoverPage>().firstOrNull?.title, creator: 'Petcli');
-  final format = PdfPageFormat(spec.widthMm * _mm, spec.heightMm * _mm, marginAll: 0);
+  // [canvas]가 있으면(일기 한 장 보기·공유, 6차 M-1) 모든 쪽을 3:4 판 크기로
+  // 만든다 — 공책형 쪽은 판 가운데에 앉히고, 폴라로이드형·네컷형은 판 좌표 그대로.
+  final format = canvas == null
+      ? PdfPageFormat(spec.widthMm * _mm, spec.heightMm * _mm, marginAll: 0)
+      : PdfPageFormat(canvas.widthMm * _mm, canvas.heightMm * _mm, marginAll: 0);
   final total = layout.pages.length;
   for (final page in layout.pages) {
     doc.addPage(
@@ -90,7 +101,7 @@ Future<Uint8List> renderBookPdf(
         // 실제 배치·그리기는 save() 때 쪽 순서대로 일어난다 — 진행 표시와
         // 사진 읽기를 여기서 해 사진을 한 번에 다 들고 있지 않게 한다.
         build: (context) {
-          final widget = r.page(page);
+          final widget = canvas == null ? r.page(page) : r.onCanvas(page, canvas);
           onProgress?.call(page.pageNumber, total);
           return widget;
         },
@@ -185,6 +196,31 @@ class _Renderer {
       pw.TextStyle(font: hand, fontSize: pt, color: color, fontFallback: [label]);
 
   pw.TextStyle _label(double pt, PdfColor color) => pw.TextStyle(font: label, fontSize: pt, color: color);
+
+  /// 3:4 판 위의 한 장 — 공책형 쪽은 [notebookPageRect] 자리에 그대로 앉히고
+  /// 남는 위아래·좌우는 종이색 바탕으로 채운다.
+  pw.Widget onCanvas(BookPage page, DiaryPageCanvas canvas) {
+    final place = notebookPageRect(spec, canvas);
+    return pw.Stack(
+      fit: pw.StackFit.expand,
+      children: [
+        pw.CustomPaint(
+          size: PdfPoint(canvas.widthMm * _mm, canvas.heightMm * _mm),
+          painter: (g, size) {
+            final c = _MmCanvas(g, canvas.heightMm);
+            c.fillRect(MmRect(0, 0, canvas.widthMm, canvas.heightMm), BookPalette.canvasPaper);
+            c.g.drawRect(c.x(place.x), c.y(place.bottom), place.width * _mm, place.height * _mm);
+            c.stroke(BookPalette.pageEdge, 0.3);
+          },
+        ),
+        pw.Positioned(
+          left: place.x * _mm,
+          top: place.y * _mm,
+          child: pw.SizedBox(width: place.width * _mm, height: place.height * _mm, child: this.page(page)),
+        ),
+      ],
+    );
+  }
 
   pw.Widget page(BookPage page) {
     final painters = <void Function(_MmCanvas)>[];

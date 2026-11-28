@@ -11,6 +11,7 @@ import 'package:printing/printing.dart';
 import 'book_layout.dart';
 import 'book_spec.dart';
 import 'diary_book_source.dart' show kBookLocalPhotoPrefix;
+import 'page_templates.dart';
 import 'render/book_pdf_renderer.dart';
 
 /// 생성 단계 — 사진 준비(다운로드·캐시 확인) → 쪽 그리기.
@@ -195,6 +196,9 @@ class DiaryBookRenderJob {
   /// 공유 이미지에만 넣는 하단 표시(null이면 없음).
   final String? shareFooter;
 
+  /// 일기 한 장 보기·공유의 3:4 판(null이면 책처럼 판형 그대로).
+  final DiaryPageCanvas? canvas;
+
   const DiaryBookRenderJob({
     required this.layout,
     required this.spec,
@@ -203,6 +207,7 @@ class DiaryBookRenderJob {
     required this.outPath,
     this.pageNumbers = true,
     this.shareFooter,
+    this.canvas,
   });
 }
 
@@ -251,6 +256,7 @@ Future<void> _renderEntry((DiaryBookRenderJob, SendPort) args) async {
       onProgress: (done, total) => send.send(('progress', done, total)),
       pageNumbers: job.pageNumbers,
       shareFooter: job.shareFooter,
+      canvas: job.canvas,
     );
     final tmp = File('${job.outPath}.part');
     await tmp.writeAsBytes(bytes, flush: true);

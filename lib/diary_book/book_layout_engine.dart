@@ -3,6 +3,7 @@ import 'book_layout.dart';
 import 'book_spec.dart';
 import 'book_text.dart';
 import 'manuscript.dart';
+import 'page_templates.dart';
 import 'photo_slots.dart';
 
 /// 그림일기 배치 상수(mm) — 모두 안전 여백 안쪽 기준.
@@ -61,15 +62,33 @@ BookLayoutResult layoutBook(BookInput input, {BookSpec spec = BookSpec.a5}) {
   return BookLayoutOk(BookLayout(pages));
 }
 
-/// 일기 한 편만 그림일기 장으로 배치한다(4차 업데이트 K-1) — 책과 완전히
-/// 같은 규칙(원고지 12칸, 사진 1~5장, 0장이면 원고지 줄 증가, 6장 이상은 앞
-/// 5장, 넘치면 "(이어서)" 쪽)으로, 일기 쪽과 이어지는 쪽만 돌려준다. 표지·
-/// 메모·"함께한 날들" 쪽은 없고, 쪽 번호는 렌더러에서 그리지 않는다
-/// (`renderBookPdf(pageNumbers: false)`).
-List<BookPage> layoutSingleDiary(BookDiaryEntry entry, {BookSpec spec = BookSpec.a5}) {
-  final pages = <BookPage>[];
-  _addDiaryPages(spec, entry, pages);
-  return pages;
+/// 일기 한 편만 그림일기 장으로 배치한다(4차 업데이트 K-1).
+///
+/// [template]이 공책형(기본값)이면 책과 완전히 같은 규칙(원고지 12칸, 사진
+/// 1~5장, 0장이면 원고지 줄 증가, 6장 이상은 앞 5장, 넘치면 "(이어서)" 쪽)으로
+/// 일기 쪽과 이어지는 쪽만 돌려준다 — 좌표는 책 속 일기 쪽과 같고, 렌더러가
+/// 3:4 판([canvas]) 가운데에 앉힌다(6차 M-1). 표지·메모·"함께한 날들" 쪽은
+/// 없고, 쪽 번호는 렌더러에서 그리지 않는다(`renderBookPdf(pageNumbers: false)`).
+///
+/// 폴라로이드형·네컷형은 처음부터 [canvas] 판 좌표로 한 장만 배치한다. 사진
+/// 수가 모자라 그 양식을 쓸 수 없으면([diaryPageTemplateAvailable]) 공책형으로
+/// 배치한다. [petName]은 네컷형 제목("{이름}의 하루 네컷")에 쓴다.
+List<BookPage> layoutSingleDiary(
+  BookDiaryEntry entry, {
+  BookSpec spec = BookSpec.a5,
+  DiaryPageTemplate template = DiaryPageTemplate.notebook,
+  DiaryPageCanvas canvas = kDiaryPageCanvas,
+  String petName = '',
+}) {
+  final effective = diaryPageTemplateAvailable(template, entry.photos.length) ? template : DiaryPageTemplate.notebook;
+  switch (effective) {
+    case DiaryPageTemplate.notebook:
+    case DiaryPageTemplate.polaroid:
+    case DiaryPageTemplate.fourCut:
+      final pages = <BookPage>[];
+      _addDiaryPages(spec, entry, pages);
+      return pages;
+  }
 }
 
 BookPhoto? _findCoverPhoto(BookInput input, List<BookDiaryEntry> sorted) {

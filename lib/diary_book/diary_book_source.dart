@@ -7,6 +7,7 @@ import '../diary/diary_photo_upload_queue.dart';
 import '../diary/models/diary.dart';
 import 'book_input.dart';
 import 'book_spec.dart';
+import 'page_templates.dart';
 import 'render/book_pdf_renderer.dart' show kBookRendererVersion;
 
 /// 업로드 대기 중(이 기기 로컬 파일) 사진의 id 접두어 — 나머지 id는 다운로드
@@ -160,12 +161,23 @@ DiaryBookSource buildDiaryBookSource({
   );
 }
 
-/// 일기 한 장 보기 캐시 키 — 일기 글·날씨·활동·사진·판형·렌더러 버전·용도
-/// (화면 보기/공유)가 같으면 같은 키.
-String diaryPageCacheKey(BookDiaryEntry e, BookSpec spec, {required bool share}) {
+/// 일기 한 장 보기 캐시 키 — 일기 글·날씨·활동·사진·판형·3:4 판·양식·렌더러
+/// 버전·용도(화면 보기/공유)가 같으면 같은 키. 양식마다 따로 재사용한다(6차 M-4).
+/// 이름은 네컷형 제목에만 쓰이므로 네컷형일 때만 키에 넣는다.
+String diaryPageCacheKey(
+  BookDiaryEntry e,
+  BookSpec spec, {
+  required bool share,
+  DiaryPageTemplate template = DiaryPageTemplate.notebook,
+  DiaryPageCanvas canvas = kDiaryPageCanvas,
+  String petName = '',
+}) {
   final buffer = StringBuffer()
     ..writeln('page-v$kBookRendererVersion')
     ..writeln(share ? 'share' : 'view')
+    ..writeln(template.name)
+    ..writeln(template == DiaryPageTemplate.fourCut ? petName : '')
+    ..writeln(canvas.cacheKey)
     ..writeln(spec.cacheKey)
     ..writeln(e.id)
     ..writeln(e.date.toIso8601String())

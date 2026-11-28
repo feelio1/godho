@@ -74,9 +74,10 @@ class _FakeUser extends Fake implements User {
 
 void main() {
   group('L-1 버전·아이폰 전용', () {
-    test('pubspec 1.0.0+6, intl 0.20.3 그대로', () {
+    test('pubspec 1.0.0+6 이상(iOS 준비 뒤 계속 올라감), intl 0.20.3 그대로', () {
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(pubspec, contains('\nversion: 1.0.0+6\n'));
+      final build = int.parse(RegExp(r'\nversion: 1\.0\.0\+(\d+)\n').firstMatch(pubspec)!.group(1)!);
+      expect(build, greaterThanOrEqualTo(6));
       expect(pubspec, contains('\n  intl: 0.20.3\n'));
     });
 

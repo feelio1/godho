@@ -27,6 +27,7 @@ import 'package:petcliniccheck/diary_book/book_layout.dart';
 import 'package:petcliniccheck/diary_book/book_layout_engine.dart';
 import 'package:petcliniccheck/diary_book/book_spec.dart';
 import 'package:petcliniccheck/diary_book/diary_page_image_service.dart';
+import 'package:petcliniccheck/diary_book/page_templates.dart';
 import 'package:petcliniccheck/diary_book/providers/diary_book_switch.dart';
 import 'package:petcliniccheck/diary_book/render/book_pdf_renderer.dart';
 import 'package:petcliniccheck/diary_book/screens/diary_book_preview_screen.dart' show BookOrderInterestToggle;
@@ -83,7 +84,13 @@ class _FakePageService extends DiaryPageImageService {
   _FakePageService(this.dir);
 
   @override
-  Future<List<File>> generate(BookDiaryEntry entry, {required bool share, BookSpec spec = BookSpec.a5}) async {
+  Future<List<File>> generate(
+    BookDiaryEntry entry, {
+    required bool share,
+    BookSpec spec = BookSpec.a5,
+    DiaryPageTemplate template = DiaryPageTemplate.notebook,
+    String petName = '',
+  }) async {
     calls.add(share);
     final f = File('${dir.path}/${entry.id}_${share ? 'share' : 'view'}_0.png');
     f.writeAsBytesSync(img.encodePng(img.Image(width: 4, height: 6)));
@@ -293,7 +300,8 @@ void main() {
         expect(isPngBytes(bytes), isTrue);
         expect(bytes, isNot(original));
       }
-      expect(rasterCalls.single, closeTo(1080 / (148 / 25.4), 0.01));
+      // 6차 M-1부터 공유 이미지는 3:4 판(168mm) 가로 1080px → 1080×1440.
+      expect(rasterCalls.single, closeTo(1080 / (168 / 25.4), 0.01));
     });
 
     test('화면 보기는 110dpi, 같은 내용이면 다시 그리지 않는다, 글이 바뀌면 새로', () async {

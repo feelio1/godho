@@ -12,12 +12,13 @@ import 'book_layout_engine.dart';
 import 'book_spec.dart';
 import 'diary_book_pdf_service.dart';
 import 'diary_book_source.dart';
+import 'page_templates.dart';
 import 'render/book_pdf_renderer.dart';
 
 /// 화면 보기 래스터 상한(책 미리보기와 같은 110dpi).
 const double kDiaryPageViewDpi = 110;
 
-/// 공유 이미지 가로 픽셀.
+/// 공유 이미지 가로 픽셀 — 3:4 판이라 1080×1440(6차 M-1).
 const int kDiaryPageShareWidthPx = 1080;
 
 /// 일기 한 편의 그림일기 장 이미지(쪽마다 PNG 파일 하나).
@@ -36,11 +37,12 @@ typedef DiaryPageRenderRunner = Future<void> Function(DiaryBookRenderJob job);
 /// 사진 id → 로컬 파일 경로 준비기.
 typedef DiaryPagePhotoResolver = Future<Map<String, String>> Function(List<String> ids);
 
-/// 일기 한 장 보기·공유 이미지 생성(4차 업데이트 K-1) — 엔진의
-/// [layoutSingleDiary]로 배치하고, 책과 같은 렌더러로 PDF를 그린 뒤(별도
-/// isolate) `printing` 래스터로 PNG를 만든다. 화면 보기는 110dpi, 공유는 가로
-/// 1080px + 하단 바깥 여백의 "펫클로 만든 그림일기". 결과는 앱 캐시 폴더
-/// (`diary_page_preview/`)에 두고 같은 내용이면 다시 만들지 않는다.
+/// 일기 한 장 보기·공유 이미지 생성(4차 업데이트 K-1, 6차 M-1) — 엔진의
+/// [layoutSingleDiary]로 고른 양식대로 배치하고, 책과 같은 렌더러로 3:4 판
+/// ([kDiaryPageCanvas]) PDF를 그린 뒤(별도 isolate) `printing` 래스터로 PNG를
+/// 만든다. 화면 보기는 110dpi, 공유는 1080×1440 + 안쪽 하단의 "펫클로 만든
+/// 그림일기". 결과는 앱 캐시 폴더(`diary_page_preview/`)에 두고 같은 내용·같은
+/// 양식이면 다시 만들지 않는다.
 class DiaryPageImageService {
   final Future<Directory> Function() cacheDirectory;
   final DiaryBookRasterizer rasterize;
@@ -65,19 +67,30 @@ class DiaryPageImageService {
         label: (await rootBundle.load(DiaryBookPdfService.labelFontAsset)).buffer.asUint8List(),
       );
 
-  /// 공유 이미지 래스터 dpi — 판형 가로가 [kDiaryPageShareWidthPx]가 되게.
-  static double shareDpi(BookSpec spec) => kDiaryPageShareWidthPx / (spec.widthMm / 25.4);
+  /// 공유 이미지 래스터 dpi — 3:4 판 가로가 [kDiaryPageShareWidthPx]가 되게
+  /// (세로는 판 비율대로 1440px).
+  static double shareDpi([DiaryPageCanvas canvas = kDiaryPageCanvas]) =>
+      kDiaryPageShareWidthPx / (canvas.widthMm / 25.4);
 
-  Future<List<File>> generate(BookDiaryEntry entry, {required bool share, BookSpec spec = BookSpec.a5}) async {
+  Future<List<File>> generate(
+    BookDiaryEntry entry, {
+    required bool share,
+    BookSpec spec = BookSpec.a5,
+    DiaryPageTemplate template = DiaryPageTemplate.notebook,
+    String petName = '',
+  }) async {
+    const canvas = kDiaryPageCanvas;
     final dir = await cacheDirectory();
     await dir.create(recursive: true);
     final mode = share ? 'share' : 'view';
-    final key = diaryPageCacheKey(entry, spec, share: share);
-    final prefix = '${_safe(entry.id)}_${mode}_';
+    final key = diaryPageCacheKey(entry, spec, share: share, template: template, canvas: canvas, petName: petName);
+    // 같은 일기·같은 용도·같은 양식끼리만 "이전 이미지"로 보고 지운다 — 양식마다
+    // 따로 재사용(6차 M-4).
+    final prefix = '${_safe(entry.id)}_${mode}_${template.name}_';
     final cached = _collect(dir, '$prefix${key}_');
     if (cached.isNotEmpty) return cached;
 
-    final pages = layoutSingleDiary(entry, spec: spec);
+    final pages = layoutSingleDiary(entry, spec: spec, template: template, canvas: canvas, petName: petName);
     final photoPaths = await resolvePhotos(bookLayoutPhotoIds(pages));
     final pdfPath = '${dir.path}/$prefix$key.pdf';
     await render(DiaryBookRenderJob(
@@ -88,10 +101,11 @@ class DiaryPageImageService {
       outPath: pdfPath,
       pageNumbers: false,
       shareFooter: share ? kShareFooterText : null,
+      canvas: canvas,
     ));
     final pdfFile = File(pdfPath);
     final pdf = await pdfFile.readAsBytes();
-    final dpi = share ? shareDpi(spec) : kDiaryPageViewDpi;
+    final dpi = share ? shareDpi(canvas) : kDiaryPageViewDpi;
     final files = <File>[];
     try {
       for (var i = 0; i < pages.length; i++) {

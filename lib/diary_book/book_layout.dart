@@ -129,6 +129,9 @@ sealed class BookPage {
   /// 이 쪽에 해상도가 낮은 사진이 있는가.
   bool get hasLowResolutionPhoto => false;
 
+  /// 일기 글을 앞부분만 넣었는가(폴라로이드형·네컷형) — 공책형은 자르지 않는다.
+  bool get textTruncated => false;
+
   /// 인쇄되는 쪽 번호 — 표지는 번호 없음(null), 첫 일기 쪽이 1이고 이어지는
   /// 쪽·메모·함께한 날들까지 연속으로 센다.
   int? get displayNumber => pageNumber - 1;
