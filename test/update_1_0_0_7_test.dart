@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:pdf/pdf.dart' show PdfColor;
 import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -523,6 +524,81 @@ void main() {
       SharedPreferences.setMockInitialValues({'diary_page_template_v1': 'fourCut'});
       await pump(tester, _diary(photos: 2));
       expect(service.calls.last, (false, DiaryPageTemplate.fourCut, '구름이'));
+    });
+  });
+
+  group('M-5 공통 규칙', () {
+    for (final (t, photos) in [
+      (DiaryPageTemplate.notebook, 1),
+      (DiaryPageTemplate.polaroid, 2),
+      (DiaryPageTemplate.fourCut, 4),
+    ]) {
+      test('${t.name}: 3:4 판, 하단 "펫클로 만든 그림일기"는 공유 이미지에만', () async {
+        final pages = layoutSingleDiary(_entry(photos: photos), template: t, petName: '구름이');
+        Future<Uint8List> render({String? footer}) => renderBookPdf(
+          BookLayout(pages),
+          spec: BookSpec.a5,
+          fonts: _fonts(),
+          loadPhoto: (_) => null,
+          pageNumbers: false,
+          shareFooter: footer,
+          canvas: kDiaryPageCanvas,
+        );
+        final view = await render();
+        final share = await render(footer: kShareFooterText);
+        for (final pdf in [view, share]) {
+          final (w, h) = _mediaBox(pdf);
+          expect(w / h, closeTo(3 / 4, 0.001));
+        }
+        // 공유 PDF에만 하단 표시 글자가 더 들어간다(같은 장, 글자 하나 더).
+        expect(share.length, greaterThan(view.length));
+      });
+    }
+
+    test('양식 장식 색에 빨강·주황 계열이 없다', () {
+      (double, double) hueSat(PdfColor c) {
+        final r = c.red, g = c.green, b = c.blue;
+        final max = [r, g, b].reduce((a, b) => a > b ? a : b);
+        final min = [r, g, b].reduce((a, b) => a < b ? a : b);
+        final d = max - min;
+        if (d == 0) return (0, 0);
+        double h;
+        if (max == r) {
+          h = 60 * (((g - b) / d) % 6);
+        } else if (max == g) {
+          h = 60 * ((b - r) / d + 2);
+        } else {
+          h = 60 * ((r - g) / d + 4);
+        }
+        return (h < 0 ? h + 360 : h, max == 0 ? 0 : d / max);
+      }
+
+      for (final c in BookPalette.templateColors) {
+        final (h, sat) = hueSat(c);
+        final redOrange = (h <= 40 || h >= 340) && sat >= 0.3;
+        expect(redOrange, isFalse, reason: '#${c.toHex()} hue $h sat $sat');
+      }
+    });
+
+    test('상표명을 쓰지 않는다(코드·문구 어디에도)', () {
+      const banned = ['인생네컷', '포토이즘', '하루필름', '포토그레이', '포토매틱'];
+      final files = [
+        ...Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart')),
+        File('tool/diary_sample/make_sample_page.dart'),
+      ];
+      for (final f in files) {
+        final text = f.readAsStringSync();
+        for (final word in banned) {
+          expect(text.contains(word), isFalse, reason: '${f.path}: $word');
+        }
+      }
+    });
+
+    test('견본 에셋(공책형)은 3:4 판으로 다시 만들었다', () {
+      for (final path in ['assets/diary/sample_page.png', 'assets/diary/2.0x/sample_page.png']) {
+        final image = img.decodePng(File(path).readAsBytesSync())!;
+        expect(image.width / image.height, closeTo(3 / 4, 0.01), reason: path);
+      }
     });
   });
 }

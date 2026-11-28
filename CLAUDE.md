@@ -66,7 +66,7 @@
 - `tags: ["discontinuing"]`(재고 소진 후 판매 종료 예정): 상품 상세에서만 회색 칩 "재고 소진 시 판매 종료"로 알린다 — 카드에는 표시하지 않고, 빨강·주황이나 "마감 임박" 같은 압박 문구를 쓰지 않는다.
 - 스토어 홈 카테고리 칩은 상품이 1개 이상 있는 카테고리만 보인다(옷 `apparel`은 간식 다음).
 
-## 그림일기(일기책) — 1단계: PDF 미리보기 + 일기 한 장 보기·공유(1.0.0+5)
+## 그림일기(일기책) — 1단계: PDF 미리보기 + 일기 한 장 보기·공유(1.0.0+5), 양식 1차(1.0.0+7)
 - 일기를 어린이 그림일기 공책처럼 꾸민 **PDF를 앱 안에서 직접 만들고**, 미리보기는 그 PDF를 그대로 보여준다(미리보기 = 나중에 인쇄할 파일, 렌더러 하나). 인쇄 주문·결제·가격 표시·AI 문장 생성은 **아직 없다**(미리보기의 [책으로 주문하기]는 비활성 + "곧 주문할 수 있어요"). 책 전체 PDF 저장·공유는 아직 없다. 일기 한 편의 그림일기 장 이미지 공유만 있다(공유 이미지에만 하단 '펫클로 만든 그림일기').
 - **스위치(fail-closed, 쇼핑과 같은 패턴)**: 빌드 플래그 `kEnableDiaryBookCode` + Firestore `config/book.enabled` → `diaryBookEnabledProvider`/`diaryBookVisibleProvider`(`lib/diary_book/providers/diary_book_switch.dart`). `enabled == true`일 때만 열리고, 문서 없음·필드 없음·오류·오프라인·로딩 중은 닫힘 — 닫히면 진입점(우리 아이 탭 일기 보기 상단 "그림일기 만들기", 내 정보 "내 그림일기")이 전부 숨는다.
 - **판형은 파라미터**: `BookSpec { widthMm, heightMm, bleedMm, safeMm, minPages, maxPages, minPhotoDpi }`, 기본 A5 세로 148×210mm·재단 3mm·안전 10mm·4~120쪽·150dpi(인쇄업체 규격이 정해지면 숫자만 바꾼다). 미리보기 PDF는 재단 여백 없이 완성 크기로 만든다(인쇄용은 다음 단계).
@@ -82,10 +82,19 @@
 - 폰트: 손글씨 **나눔손글씨 펜**(Nanum Pen Script, SIL OFL 1.1 — `assets/fonts/nanum_pen_script/`에 `OFL.txt` 동봉, 폰트와 함께 배포해야 한다), 칸 제목 라벨은 IBM Plex Sans KR. 날씨 아이콘·테두리·원고지는 벡터 도형으로 직접 그리고 이모지 글꼴은 쓰지 않는다.
 - 생성: 쓰이는 사진만 순차 준비(올라간 사진은 이미지 디스크 캐시 재사용, 업로드 대기 중은 로컬 파일), 그리기는 별도 isolate(`renderDiaryBookInIsolate`)에서 "그림일기 만드는 중 (n/m쪽)". 결과는 **앱 캐시 폴더**(`diary_book_preview/`)에 임시 저장 — 같은 내용(일기 글·사진·제목·표지·판형·렌더러 버전 해시)이면 재사용, 새로 만들면 이전 파일 삭제, **로그아웃·회원 탈퇴 시 전부 삭제**(`clearDiaryBookCache`). 그리는 방식이 바뀌면 `kBookRendererVersion`을 올린다.
 - 일기는 **읽기만** 한다 — 기존 월 단위 조회를 달마다 불러 모으며, 일기·사진 원본을 고치거나 사진을 다시 올리지 않는다.
-- **일기 한 장 보기**(4차 K-1·K-2): 엔진 `layoutSingleDiary(entry, spec)`가 책과 같은 규칙으로 일기 쪽·"(이어서)" 쪽만 배치(표지·메모·함께한 날들·쪽 번호 없음). `DiaryPageImageService`가 isolate 렌더 → `printing` 래스터(화면 110dpi, 공유 가로 1080px)로 PNG를 만들어 앱 캐시 `diary_page_preview/`에 내용 해시로 재사용하고, `clearDiaryBookCache`가 로그아웃·탈퇴 때 함께 지운다. 일기 상세 [그림일기 장으로 보기] → `DiaryPageScreen`(워터마크 없음).
-- **공유**(K-4): `shareDiaryPage` — 버튼을 눌렀을 때만 `share_plus`로, `adSuppressionProvider.during()`으로 감싼다. 날씨 칸 선택 동그라미는 네이비. 공유 이미지(가로 1080px, 판형 그대로)에만 쪽 안쪽 하단 여백(원고지 아래, 안전 영역 안 — 쪽 번호 자리)에 "펫클로 만든 그림일기"를 작고 옅게(textSecondary 60%를 종이색에 섞은 색, `renderBookPdf(shareFooter:)`) 넣고, 화면 보기·책 PDF·책 미리보기에는 넣지 않는다.
+- **일기 한 장 보기**(4차 K-1·K-2): 엔진 `layoutSingleDiary(entry, spec)`가 책과 같은 규칙으로 일기 쪽·"(이어서)" 쪽만 배치(표지·메모·함께한 날들·쪽 번호 없음). `DiaryPageImageService`가 isolate 렌더 → `printing` 래스터(화면 110dpi, 공유 1080×1440 — 3:4판)로 PNG를 만들어 앱 캐시 `diary_page_preview/`에 내용 해시로 재사용하고, `clearDiaryBookCache`가 로그아웃·탈퇴 때 함께 지운다. 일기 상세 [그림일기 장으로 보기] → `DiaryPageScreen`(워터마크 없음).
+- **공유**(K-4): `shareDiaryPage` — 버튼을 눌렀을 때만 `share_plus`로, 지금 보고 있는 양식으로, `adSuppressionProvider.during()`으로 감싼다. 날씨 칸 선택 동그라미는 네이비. 공유 이미지(1080×1440, 아래 "양식")에만 안쪽 하단(공책형은 쪽 안 원고지 아래 쪽 번호 자리, 폴라로이드·네컷은 판 안전 영역 안 맨 아래)에 "펫클로 만든 그림일기"를 작고 옅게(공책·폴라로이드는 textSecondary 60%를 종이색에 섞은 색, 네컷은 네이비 위 옅은 네이비, `renderBookPdf(shareFooter:)`) 넣고, 화면 보기·책 PDF·책 미리보기에는 넣지 않는다.
+- **양식**(6차, 1.0.0+7): 일기 한 장 보기·공유에만 양식 3종 — `DiaryPageTemplate { notebook, polaroid, fourCut }`(`lib/diary_book/page_templates.dart`, 순수 Dart). **책(PDF 미리보기·인쇄 파일)은 계속 공책형만**.
+  - 판: 일기 한 장 보기·공유 이미지는 전부 **3:4**(`kDiaryPageCanvas` 168×224mm, 안전 10mm) — 공유는 1080×1440(인스타그램 그리드에서 잘리지 않게), 화면 보기는 110dpi 그대로. 공책형은 책과 같은 A5 쪽(좌표 그대로, `layoutSingleDiary` 기본값 = 회귀 없음)을 판 가운데에 앉히고 바깥은 크림 바탕 + 아주 옅은 테두리(그림자 없음). 폴라로이드·네컷은 처음부터 판 좌표로 한 장.
+  - 사진 수 조건: 공책 0장~, 폴라로이드 1장~, 네컷 2장~(`diaryPageTemplateAvailable`) — 못 쓰는 양식은 엔진이 공책형으로 배치하고, 화면 칩은 회색 + 누르면 회색 안내("사진이 1장/2장 이상 있을 때 쓸 수 있어요").
+  - 폴라로이드형: 모래색 종이, 흰 틀 -4도, 사진 칸 정사각형~4:5(가운데 cover 크롭, 크기 모르면 자르지 않음), 2장 이상이면 둘째 장이 뒤에 다른 각도로(최대 2장). 캡션은 틀 아래 손글씨 최대 2줄(글이 없으면 활동 라벨, 그것도 없으면 없음). 장식(마스킹테이프·네이비 날짜 도장·날씨 하나·발자국)은 벡터로, 사진·캡션을 가리지 않게.
+  - 네컷형: 네이비 프레임, 위쪽 2×2(칸 가로 4:3, 사진 순서 그대로), 아래 버터색 손글씨 제목 "{이름}의 하루 네컷" + 작은 정보 줄(IBM Plex Sans KR, onNavyCaption) "2026.11.29 · 맑음 · 산책" + 글 1줄. 4장 이상은 앞 4장, 3장은 넷째 칸이 크림 날짜 카드(+날씨), 2장은 아래 두 칸을 합친 글 카드(2줄, 글이 없으면 날짜 카드 — 그때 띠의 글 한 줄은 겹치지 않게 생략).
+  - 글 자르기: 엔진은 글꼴을 못 보므로 손글씨 실측보다 넉넉한 글자 폭 추정(`handGlyphEm`)으로 낱말 경계에서 줄을 나누고(`wrapHandText`), 넘치면 끊고 "…". 그 양식을 보고 있을 때만 이미지 아래 회색 안내 "글이 길어서 앞부분만 들어가요"(공책형은 자르지 않음).
+  - 고르기: `DiaryPageScreen` 위쪽 칩 3개(작은 미리보기 그림 + "공책"/"폴라로이드"/"네컷", 고른 칩 네이비 테두리). 기본 공책형, 마지막 양식을 기기에 기억(SharedPreferences `diary_page_template_v1`, 계정 무관), 이 일기에서 못 쓰면 공책형. 첫 장 시트(K-3)의 썸네일·공유는 공책형 그대로.
+  - 캐시: 캐시 키·파일 접두어에 양식 이름(네컷형은 이름도)을 넣어 양식마다 따로 재사용(`diary_page_preview/`, 로그아웃·탈퇴 때 삭제 그대로).
+  - 양식 장식 색은 `BookPalette.templateColors`(네이비·버터·크림·모래 계열)만 — 빨강·주황 계열 금지(테스트로 확인). 상표명("인생네컷" 등)을 쓰지 않는다. 마스코트는 사용자 장에 넣지 않는다(견본만 예외).
 - **첫 장 시트**(K-3): 일기 쓰기 화면이 저장 신호(`diarySavedEventProvider`)를 올리고 메인 화면의 `DiarySavedListener`가 화면이 닫힌 뒤 처리 — 계정 첫 일기이고 `users/{uid}.firstDiaryPageShownAt`이 없을 때만 "{이름}의 그림일기 첫 장이 생겼어요" 시트(보여 준 시각 기록), 두 번째부터는 스낵바 "그림일기 장으로 볼 수 있어요 · 보기". 시트를 띄운 저장에서는 일기 알림 권유를 미룬다.
-- **홈 캡션·견본**(K-5·K-6): 홈 일기 띠 "그림일기 {n}장이 모였어요 · 나만 볼 수 있어요"(그 반려동물 일기 수를 Firestore count() 집계로 — `DiaryRepository.countDiariesForPet`/`diaryCountForPetProvider`, 로딩·실패면 기존 캡션, 개수만). 빈 일기 화면의 견본 그림일기 장은 `assets/diary/sample_page.png`(1x·2x, `tool/diary_sample/make_sample_page.dart`로 실제 엔진·렌더러 + pdftoppm으로 생성, 앱 실행 중에는 그리지 않음) — 견본에만 구름이 그림.
+- **홈 캡션·견본**(K-5·K-6): 홈 일기 띠 "그림일기 {n}장이 모였어요 · 나만 볼 수 있어요"(그 반려동물 일기 수를 Firestore count() 집계로 — `DiaryRepository.countDiariesForPet`/`diaryCountForPetProvider`, 로딩·실패면 기존 캡션, 개수만). 빈 일기 화면의 견본 그림일기 장은 `assets/diary/sample_page.png`(공책형 3:4판, 1x·2x, `tool/diary_sample/make_sample_page.dart`로 실제 엔진·렌더러 + pdftoppm으로 생성, 앱 실행 중에는 그리지 않음 — 같은 도구가 폴라로이드·네컷 견본 PNG도 `build/diary_samples/`에 만든다, 앱 에셋 아님) — 견본에만 구름이 그림.
 - **주문 오픈 알림 신청**(K-7): 책 미리보기의 토글이 `users/{uid}.bookOrderInterest = {on, updatedAt}`만 기록(푸시·이메일 없음, 탈퇴 시 users 문서와 함께 삭제). 온보딩 두 번째 줄은 스위치가 열렸을 때만 그림일기 문구(K-8).
 - 위 표시·버튼은 전부 `diaryBookVisibleProvider`(fail-closed)를 따른다 — 닫히면 일기 기능은 이전과 똑같다.
 - 미리보기 화면에만 워터마크 오버레이(하단 '미리보기 · 인쇄본에는 표시되지 않아요' + 가운데 옅은 대각선 '미리보기')와 110dpi 래스터 상한 — PDF(인쇄 파일)에는 그리지 않는다. 캡처 차단(FLAG_SECURE)은 하지 않는다.
