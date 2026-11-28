@@ -2,6 +2,8 @@
 /// 로케일 데이터 없이 직접 만든다.
 library;
 
+import 'book_input.dart';
+
 const _weekdays = ['월요일', '화요일', '수요일', '목요일', '금요일', '토요일', '일요일'];
 
 /// "2026년 10월 28일 수요일"
@@ -14,3 +16,16 @@ String bookPeriodLabel(DateTime start, DateTime end) {
   final b = ym(end);
   return a == b ? a : '$a — $b';
 }
+
+/// 날씨 이름(일기 화면과 같은 말).
+String bookWeatherLabel(BookWeather weather) => switch (weather) {
+      BookWeather.sunny => '맑음',
+      BookWeather.partlyCloudy => '구름 조금',
+      BookWeather.cloudy => '흐림',
+      BookWeather.rainy => '비',
+      BookWeather.snowy => '눈',
+    };
+
+/// "2026.11.29"
+String bookDotDate(DateTime d) =>
+    '${d.year}.${d.month.toString().padLeft(2, '0')}.${d.day.toString().padLeft(2, '0')}';

@@ -9,6 +9,7 @@ import 'dart:math' as math;
 import 'book_input.dart';
 import 'book_layout.dart';
 import 'book_spec.dart';
+import 'book_text.dart';
 import 'photo_slots.dart';
 
 /// 그림일기 장 양식 — 공책형(책과 같은 쪽)·폴라로이드형·네컷형.
@@ -262,5 +263,124 @@ PolaroidPage layoutPolaroidPage(BookDiaryEntry entry, {required DiaryPageCanvas 
     paws: paws,
     captionFromActivities: fromActivities,
     captionTruncated: wrapped.truncated,
+  );
+}
+
+// ── 네컷형 배치(6차 M-3) ───────────────────────────────────────────────────
+
+class FourCutMetrics {
+  static const padX = 12.0;
+  static const top = 14.0;
+  static const gap = 4.0;
+
+  /// 사진 칸 가로:세로 = 4:3.
+  static const cellAspectHw = 3 / 4;
+  static const titleHeight = 18.0;
+  static const infoHeight = 7.0;
+  static const lineHeight = 11.0;
+  static const bandGap = 4.0;
+  static const lineEmMm = 8.0;
+  static const textCardEmMm = 8.5;
+  static const textCardPad = 6.0;
+  static const textCardMaxLines = 2;
+  static const maxActivities = 3;
+}
+
+String fourCutTitle(String petName) => petName.trim().isEmpty ? '오늘의 하루 네컷' : '${petName.trim()}의 하루 네컷';
+
+FourCutPage layoutFourCutPage(
+  BookDiaryEntry entry, {
+  required DiaryPageCanvas canvas,
+  String petName = '',
+  double minPhotoDpi = 150,
+}) {
+  assert(entry.photos.length >= 2);
+  const padX = FourCutMetrics.padX;
+  const gap = FourCutMetrics.gap;
+  final cellW = (canvas.widthMm - padX * 2 - gap) / 2;
+  final cellH = cellW * FourCutMetrics.cellAspectHw;
+  const top = FourCutMetrics.top;
+  final cells = [
+    MmRect(padX, top, cellW, cellH),
+    MmRect(padX + cellW + gap, top, cellW, cellH),
+    MmRect(padX, top + cellH + gap, cellW, cellH),
+    MmRect(padX + cellW + gap, top + cellH + gap, cellW, cellH),
+  ];
+  final gridBottom = cells.last.bottom;
+  final photos = entry.photos.take(4).toList();
+  final count = photos.length;
+  final usedCells = count >= 4 ? 4 : (count == 3 ? 3 : 2);
+  final slots = [for (var i = 0; i < usedCells; i++) buildPhotoSlot(photos[i], cells[i], minDpi: minPhotoDpi)];
+
+  WeatherIconSlot? weatherAt(double cx, double cy, double size) =>
+      entry.weather == null ? null : WeatherIconSlot(weather: entry.weather!, centerX: cx, centerY: cy, sizeMm: size);
+
+  FourCutDateCard? dateCard;
+  FourCutTextCard? textCard;
+  var truncated = false;
+  if (count == 3) {
+    final r = cells[3];
+    dateCard = FourCutDateCard(
+      rect: r,
+      year: '${entry.date.year}',
+      date: stampDateLabel(entry.date),
+      weatherIcon: weatherAt(r.centerX, r.y + r.height * 0.8, 8),
+    );
+  } else if (count == 2) {
+    final merged = MmRect(cells[2].x, cells[2].y, cells[3].right - cells[2].x, cellH);
+    final maxEm = (merged.width - FourCutMetrics.textCardPad * 2) / FourCutMetrics.textCardEmMm;
+    final wrapped = wrapHandText(entry.text, maxEm: maxEm, maxLines: FourCutMetrics.textCardMaxLines);
+    if (wrapped.lines.isEmpty) {
+      dateCard = FourCutDateCard(
+        rect: merged,
+        year: '${entry.date.year}',
+        date: stampDateLabel(entry.date),
+        weatherIcon: weatherAt(merged.centerX, merged.y + merged.height * 0.8, 8),
+      );
+    } else {
+      textCard = FourCutTextCard(rect: merged, lines: wrapped.lines, emMm: FourCutMetrics.textCardEmMm);
+      truncated = wrapped.truncated;
+    }
+  }
+
+  // 아래 띠: 제목 · 정보 줄 · 글 한 줄 — 사진 칸 아래와 하단 표시 띠 사이 가운데.
+  final w = canvas.widthMm - padX * 2;
+  String? line;
+  if (textCard == null) {
+    final wrapped = wrapHandText(entry.text, maxEm: w / FourCutMetrics.lineEmMm, maxLines: 1);
+    if (wrapped.lines.isNotEmpty) {
+      line = wrapped.lines.single;
+      truncated = wrapped.truncated;
+    }
+  }
+  final bandHeight = FourCutMetrics.titleHeight +
+      FourCutMetrics.bandGap +
+      FourCutMetrics.infoHeight +
+      (line == null ? 0 : FourCutMetrics.bandGap + FourCutMetrics.lineHeight);
+  final bandBottomLimit = canvas.heightMm - canvas.safeMm - 5;
+  final bandTop = gridBottom + (bandBottomLimit - gridBottom - bandHeight) / 2;
+  final titleRect = MmRect(padX, bandTop, w, FourCutMetrics.titleHeight);
+  final infoRect = MmRect(padX, titleRect.bottom + FourCutMetrics.bandGap, w, FourCutMetrics.infoHeight);
+  final lineRect = line == null ? null : MmRect(padX, infoRect.bottom + FourCutMetrics.bandGap, w, FourCutMetrics.lineHeight);
+  final info = [
+    bookDotDate(entry.date),
+    if (entry.weather != null) bookWeatherLabel(entry.weather!),
+    ...entry.activities.take(FourCutMetrics.maxActivities),
+  ].join(' · ');
+
+  return FourCutPage(
+    pageNumber: 1,
+    diaryId: entry.id,
+    photos: slots,
+    dateCard: dateCard,
+    textCard: textCard,
+    titleRect: titleRect,
+    title: fourCutTitle(petName),
+    infoRect: infoRect,
+    infoText: info,
+    lineRect: lineRect,
+    line: line,
+    lineEmMm: FourCutMetrics.lineEmMm,
+    truncated: truncated,
   );
 }

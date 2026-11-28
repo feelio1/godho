@@ -158,7 +158,7 @@ Future<Uint8List> renderBookPdf(
 }
 
 /// 처음부터 3:4 판 좌표로 배치되는 양식 쪽(폴라로이드형·네컷형).
-bool isTemplatePage(BookPage page) => page is PolaroidPage;
+bool isTemplatePage(BookPage page) => page is PolaroidPage || page is FourCutPage;
 
 /// mm(왼쪽 위 원점) 좌표로 그리는 캔버스 — pdf 캔버스는 왼쪽 아래 원점·pt.
 class _MmCanvas {
@@ -295,6 +295,7 @@ class _Renderer {
         painters.add(_paper);
         _summary(page, overlays);
       case PolaroidPage():
+      case FourCutPage():
         return templatePage(page, kDiaryPageCanvas);
     }
     // 쪽 번호 자리 = 원고지 아래, 안전 영역 안쪽 하단 띠.
@@ -550,6 +551,10 @@ class _Renderer {
     switch (page) {
       case PolaroidPage():
         _polaroid(page, canvas, painters, overlays);
+      case FourCutPage():
+        _fourCut(page, canvas, painters, overlays);
+        // 네이비 바탕 위라 회색 대신 옅은 네이비(onNavyCaption 60%를 네이비에 섞은 색).
+        footerColor = BookPalette.navyLight;
       default:
         throw StateError('not a template page: ${page.runtimeType}');
     }
@@ -687,6 +692,56 @@ class _Renderer {
         ),
       ),
     );
+  }
+
+  /// 네컷형 — 네이비 바탕, 사진 칸(둥근 모서리), 크림색 날짜·글 카드, 아래 띠 글자.
+  void _fourCut(
+    FourCutPage page,
+    DiaryPageCanvas canvas,
+    List<void Function(_MmCanvas)> painters,
+    List<pw.Widget> overlays,
+  ) {
+    final date = page.dateCard;
+    final textCard = page.textCard;
+    painters.add((c) {
+      c.fillRect(MmRect(0, 0, canvas.widthMm, canvas.heightMm), BookPalette.navy);
+      for (final slot in page.photos) {
+        c.roundRect(slot.rect, 1.5, fill: BookPalette.placeholder);
+      }
+      if (date != null) {
+        c.roundRect(date.rect, 1.5, fill: BookPalette.cream);
+        final icon = date.weatherIcon;
+        if (icon != null) _weatherIcon(c, icon, sunColor: BookPalette.navy);
+      }
+      if (textCard != null) c.roundRect(textCard.rect, 1.5, fill: BookPalette.cream);
+    });
+    for (final slot in page.photos) {
+      overlays.add(_photo(slot, 1.5));
+    }
+    if (date != null) {
+      final r = date.rect;
+      overlays
+        ..add(_text(MmRect(r.x, r.y + r.height * 0.14, r.width, r.height * 0.14), date.year, _label(8, BookPalette.navy)))
+        ..add(_text(MmRect(r.x + 4, r.y + r.height * 0.3, r.width - 8, r.height * 0.36), date.date,
+            _hand(r.height * 0.36 * _mm, BookPalette.navy)));
+    }
+    if (textCard != null) {
+      final r = textCard.rect;
+      const pad = FourCutMetrics.textCardPad;
+      final lineH = textCard.emMm * 1.3;
+      final top = r.y + (r.height - lineH * textCard.lines.length) / 2;
+      for (final (i, line) in textCard.lines.indexed) {
+        overlays.add(_text(MmRect(r.x + pad, top + lineH * i, r.width - pad * 2, lineH), line,
+            _hand(textCard.emMm * _mm, BookPalette.ink)));
+      }
+    }
+    overlays
+      ..add(_text(page.titleRect, page.title, _hand(page.titleRect.height * 0.8 * _mm, BookPalette.butter)))
+      ..add(_text(page.infoRect, page.infoText, _label(9, BookPalette.onNavyCaption)));
+    final lineRect = page.lineRect;
+    if (lineRect != null && page.line != null) {
+      overlays.add(_text(lineRect, page.line!, _hand(page.lineEmMm * _mm, BookPalette.cream)));
+    }
   }
 
   /// 작은 발자국 — 발바닥 하나 + 발가락 넷(벡터).

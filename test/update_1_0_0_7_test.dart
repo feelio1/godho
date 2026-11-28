@@ -275,4 +275,87 @@ void main() {
       expect(wrapHandText('', maxEm: 6, maxLines: 2).lines, isEmpty);
     });
   });
+
+  group('M-3 네컷형', () {
+    FourCutPage fourCut(BookDiaryEntry e, {String petName = '구름이'}) =>
+        layoutSingleDiary(e, template: DiaryPageTemplate.fourCut, petName: petName).single as FourCutPage;
+
+    test('사진 0~1장이면 고를 수 없다 — 공책형으로 배치', () {
+      for (final n in [0, 1]) {
+        final pages = layoutSingleDiary(_entry(photos: n), template: DiaryPageTemplate.fourCut);
+        expect(pages.first, isA<DiaryEntryPage>(), reason: '$n장');
+      }
+    });
+
+    test('4장·5장: 앞 4장이 2×2 칸에 사진 순서대로, 칸은 가로 4:3·간격 일정', () {
+      for (final n in [4, 5]) {
+        final page = fourCut(_entry(photos: n));
+        expect([for (final s in page.photos) s.photo.id], ['p0', 'p1', 'p2', 'p3'], reason: '$n장');
+        expect(page.dateCard, isNull);
+        expect(page.textCard, isNull);
+        for (final s in page.photos) {
+          expect(s.rect.width / s.rect.height, closeTo(4 / 3, 1e-9));
+        }
+        final r = [for (final s in page.photos) s.rect];
+        expect(r[1].x - r[0].right, closeTo(r[2].y - r[0].bottom, 1e-9));
+      }
+    });
+
+    test('3장: 세 칸은 사진, 넷째 칸은 크림색 날짜 카드(+날씨)', () {
+      final page = fourCut(_entry(photos: 3));
+      expect([for (final s in page.photos) s.photo.id], ['p0', 'p1', 'p2']);
+      expect(page.dateCard, isNotNull);
+      expect(page.dateCard!.date, '11.29');
+      expect(page.dateCard!.weatherIcon?.weather, BookWeather.sunny);
+      expect(page.textCard, isNull);
+    });
+
+    test('2장: 위 두 칸은 사진, 아래 두 칸은 합친 글 카드(글 앞부분 2줄, 넘치면 "…")', () {
+      final page = fourCut(_entry(photos: 2, text: '처음으로 바닷가에 갔다. ' * 8));
+      expect([for (final s in page.photos) s.photo.id], ['p0', 'p1']);
+      final card = page.textCard!;
+      expect(card.lines, hasLength(2));
+      expect(card.lines.last, endsWith('…'));
+      expect(page.textTruncated, isTrue);
+      expect(card.rect.width, closeTo(page.photos[1].rect.right - page.photos[0].rect.x, 1e-9));
+      // 글은 카드에 들어갔으니 띠의 글 한 줄은 없다.
+      expect(page.line, isNull);
+    });
+
+    test('제목·정보 줄·글 한 줄: "{이름}의 하루 네컷", "2026.11.29 · 맑음 · 산책 · 간식", 1줄 넘치면 "…"', () {
+      final page = fourCut(_entry(photos: 4, text: '목욕하고 드라이기 바람에 깜짝 놀랐다. ' * 4));
+      expect(page.title, '구름이의 하루 네컷');
+      expect(page.infoText, '2026.11.29 · 맑음 · 산책 · 간식');
+      expect(page.line, endsWith('…'));
+      expect(page.textTruncated, isTrue);
+      final short = fourCut(_entry(photos: 4, text: '짧은 산책'));
+      expect(short.line, '짧은 산책');
+      expect(short.textTruncated, isFalse);
+      final empty = fourCut(_entry(photos: 4, text: ''));
+      expect(empty.line, isNull);
+      expect(empty.lineRect, isNull);
+      expect(fourCut(_entry(photos: 2), petName: '').title, '오늘의 하루 네컷');
+    });
+
+    test('모든 칸·글은 판 안전 영역 안, 하단 표시 띠보다 위', () {
+      const c = kDiaryPageCanvas;
+      for (final n in [2, 3, 4]) {
+        final page = fourCut(_entry(photos: n));
+        final rects = [
+          for (final s in page.photos) s.rect,
+          if (page.dateCard != null) page.dateCard!.rect,
+          if (page.textCard != null) page.textCard!.rect,
+          page.titleRect,
+          page.infoRect,
+          if (page.lineRect != null) page.lineRect!,
+        ];
+        for (final r in rects) {
+          expect(r.x, greaterThanOrEqualTo(c.safeMm - 1e-9));
+          expect(r.y, greaterThanOrEqualTo(c.safeMm - 1e-9));
+          expect(r.right, lessThanOrEqualTo(c.widthMm - c.safeMm + 1e-9));
+          expect(r.bottom, lessThanOrEqualTo(c.heightMm - c.safeMm - 5 + 1e-9));
+        }
+      }
+    });
+  });
 }

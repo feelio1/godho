@@ -421,3 +421,70 @@ class BookLayoutTooManyPages extends BookLayoutResult {
 
   const BookLayoutTooManyPages({required this.pageCount, required this.maxPages});
 }
+
+/// 네컷형에서 사진 대신 칸을 채우는 크림색 날짜 카드(사진 3장이면 넷째 칸,
+/// 2장인데 글이 없으면 아래 두 칸을 합친 자리).
+class FourCutDateCard {
+  final MmRect rect;
+  final String year;
+  final String date;
+  final WeatherIconSlot? weatherIcon;
+
+  const FourCutDateCard({required this.rect, required this.year, required this.date, required this.weatherIcon});
+}
+
+/// 네컷형 사진 2장일 때 아래 두 칸을 합친 크림색 글 카드(글 앞부분 2줄).
+class FourCutTextCard {
+  final MmRect rect;
+  final List<String> lines;
+  final double emMm;
+
+  const FourCutTextCard({required this.rect, required this.lines, required this.emMm});
+}
+
+/// 네컷형 — 네이비 프레임, 위쪽 2×2 사진 칸(가로 4:3), 아래 띠에 버터색 손글씨
+/// 제목·작은 정보 줄·글 한 줄.
+class FourCutPage extends BookPage {
+  final String diaryId;
+
+  /// 사진 칸 — 일기의 사진 순서 그대로(최대 4장).
+  final List<PhotoSlot> photos;
+  final FourCutDateCard? dateCard;
+  final FourCutTextCard? textCard;
+
+  final MmRect titleRect;
+  final String title;
+
+  /// "2026.11.29 · 맑음 · 산책".
+  final MmRect infoRect;
+  final String infoText;
+
+  /// 제목 아래 글 한 줄(글이 없거나 글 카드에 이미 넣었으면 null).
+  final MmRect? lineRect;
+  final String? line;
+  final double lineEmMm;
+
+  final bool truncated;
+
+  const FourCutPage({
+    required int pageNumber,
+    required this.diaryId,
+    required this.photos,
+    required this.dateCard,
+    required this.textCard,
+    required this.titleRect,
+    required this.title,
+    required this.infoRect,
+    required this.infoText,
+    required this.lineRect,
+    required this.line,
+    required this.lineEmMm,
+    required this.truncated,
+  }) : super(pageNumber);
+
+  @override
+  bool get textTruncated => truncated;
+
+  @override
+  bool get hasLowResolutionPhoto => photos.any((p) => p.lowResolution);
+}
