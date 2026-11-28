@@ -1,7 +1,21 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:petcliniccheck/ads/app_open_ad_suppression.dart';
+import 'package:petcliniccheck/diary/models/diary.dart';
+import 'package:petcliniccheck/diary_book/diary_page_template_prefs.dart';
+import 'package:petcliniccheck/diary_book/screens/diary_page_screen.dart';
+import 'package:petcliniccheck/models/pet.dart';
+import 'package:petcliniccheck/providers/auth_provider.dart';
+import 'package:petcliniccheck/providers/effective_pets_provider.dart';
 
 import 'package:petcliniccheck/diary_book/book_input.dart';
 import 'package:petcliniccheck/diary_book/book_layout.dart';
@@ -79,6 +93,50 @@ List<BookPage> _bookPagesFor(BookDiaryEntry entry) {
 }
 
 const _mmPt = 72 / 25.4;
+
+class _FakeUser implements User {
+  @override
+  String get uid => 'u1';
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// 그리기 대신 호출만 기록하는 이미지 서비스.
+class _FakePageService extends DiaryPageImageService {
+  final Directory dir;
+  final calls = <(bool, DiaryPageTemplate, String)>[];
+
+  _FakePageService(this.dir);
+
+  @override
+  Future<List<File>> generate(
+    BookDiaryEntry entry, {
+    required bool share,
+    BookSpec spec = BookSpec.a5,
+    DiaryPageTemplate template = DiaryPageTemplate.notebook,
+    String petName = '',
+  }) async {
+    calls.add((share, template, petName));
+    final f = File('${dir.path}/${entry.id}_${share ? 'share' : 'view'}_${template.name}_0.png');
+    f.writeAsBytesSync(img.encodePng(img.Image(width: 3, height: 4)));
+    return [f];
+  }
+}
+
+Diary _diary({int photos = 1, String text = '오늘은 공원에서 낙엽을 밟았다.'}) => Diary(
+  id: 'd1',
+  date: DateTime(2026, 11, 29),
+  petIds: const ['account:p1'],
+  weather: DiaryWeather.sunny,
+  activities: const [DiaryActivity.walk],
+  text: text,
+  photos: [
+    for (var i = 0; i < photos; i++) DiaryPhoto(path: 'https://example.com/p$i.jpg', width: 1600, height: 1200, order: i),
+  ],
+  createdAt: DateTime(2026, 11, 29, 20),
+  updatedAt: DateTime(2026, 11, 29, 20),
+);
 
 void main() {
   group('M-1 양식 파라미터 · 3:4 판', () {
@@ -356,6 +414,115 @@ void main() {
           expect(r.bottom, lessThanOrEqualTo(c.heightMm - c.safeMm - 5 + 1e-9));
         }
       }
+    });
+  });
+
+  group('M-4 양식 고르기', () {
+    late Directory dir;
+    late _FakePageService service;
+    late AppOpenAdSuppression suppression;
+    List<XFile>? shared;
+
+    setUp(() async {
+      dir = await Directory.systemTemp.createTemp('m4');
+      service = _FakePageService(dir);
+      suppression = AppOpenAdSuppression();
+      shared = null;
+    });
+    tearDown(() => dir.delete(recursive: true));
+
+    Future<void> pump(WidgetTester tester, Diary diary) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authStateProvider.overrideWith((ref) => Stream<User?>.value(_FakeUser())),
+            diaryPageImageServiceProvider.overrideWithValue(service),
+            adSuppressionProvider.overrideWithValue(suppression),
+            diaryPageSharerProvider.overrideWithValue((files) async => shared = files),
+            effectivePetsProvider.overrideWith(
+              (ref) async => const [Pet(id: 'account:p1', name: '구름이', species: PetSpecies.dog)],
+            ),
+          ],
+          child: MaterialApp(home: DiaryPageScreen(diary: diary)),
+        ),
+      );
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tap(WidgetTester tester, DiaryPageTemplate t) async {
+      await tester.tap(find.byKey(ValueKey('diary_page_template_${t.name}')));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+    }
+
+    test('처음 양식: 기억한 양식을 쓸 수 있으면 그것, 아니면 공책형', () {
+      expect(initialDiaryPageTemplate(null, 3), DiaryPageTemplate.notebook);
+      expect(initialDiaryPageTemplate(DiaryPageTemplate.polaroid, 1), DiaryPageTemplate.polaroid);
+      expect(initialDiaryPageTemplate(DiaryPageTemplate.polaroid, 0), DiaryPageTemplate.notebook);
+      expect(initialDiaryPageTemplate(DiaryPageTemplate.fourCut, 1), DiaryPageTemplate.notebook);
+      expect(initialDiaryPageTemplate(DiaryPageTemplate.fourCut, 2), DiaryPageTemplate.fourCut);
+    });
+
+    test('마지막 양식은 기기에 기억(계정 무관)', () async {
+      SharedPreferences.setMockInitialValues({});
+      const prefs = DiaryPageTemplatePrefs();
+      expect(await prefs.load(), isNull);
+      await prefs.save(DiaryPageTemplate.fourCut);
+      expect(await prefs.load(), DiaryPageTemplate.fourCut);
+    });
+
+    testWidgets('기본은 공책형, 칩 3개(공책·폴라로이드·네컷), 못 쓰는 양식은 회색 안내만', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await pump(tester, _diary(photos: 1));
+      expect(find.text('공책'), findsOneWidget);
+      expect(find.text('폴라로이드'), findsOneWidget);
+      expect(find.text('네컷'), findsOneWidget);
+      expect(service.calls, [(false, DiaryPageTemplate.notebook, '')]);
+      expect(find.text(kDiaryPageTruncatedNotice), findsNothing, reason: '공책형은 자르지 않는다');
+
+      await tap(tester, DiaryPageTemplate.fourCut);
+      expect(find.text('사진이 2장 이상 있을 때 쓸 수 있어요'), findsOneWidget);
+      expect(service.calls.map((c) => c.$2), isNot(contains(DiaryPageTemplate.fourCut)));
+      expect((await SharedPreferences.getInstance()).getString('diary_page_template_v1'), isNull);
+    });
+
+    testWidgets('폴라로이드로 바꾸면 그 양식으로 그리고 기억, 글이 잘리면 회색 안내, 공유도 그 양식', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await pump(tester, _diary(photos: 1, text: '바스락 소리가 좋아서 계속 뛰었다. ' * 10));
+      await tap(tester, DiaryPageTemplate.polaroid);
+      expect(service.calls.last, (false, DiaryPageTemplate.polaroid, ''));
+      expect(find.text('사진이 1장 이상 있을 때 쓸 수 있어요'), findsNothing);
+      expect(find.text(kDiaryPageTruncatedNotice), findsOneWidget);
+      expect((await SharedPreferences.getInstance()).getString('diary_page_template_v1'), 'polaroid');
+
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const ValueKey('diary_page_share')));
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      expect(service.calls.last, (true, DiaryPageTemplate.polaroid, ''));
+      expect(shared!.single.path, endsWith('_share_polaroid_0.png'));
+      expect(suppression.isSuppressed, isFalse);
+    });
+
+    testWidgets('사진 0장: 폴라로이드·네컷 칩은 회색, 누르면 안내', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await pump(tester, _diary(photos: 0));
+      await tap(tester, DiaryPageTemplate.polaroid);
+      expect(find.text('사진이 1장 이상 있을 때 쓸 수 있어요'), findsOneWidget);
+      expect(service.calls.map((c) => c.$2).toSet(), {DiaryPageTemplate.notebook});
+    });
+
+    testWidgets('기억한 양식(네컷)을 이 일기에서 못 쓰면 공책형으로, 쓸 수 있으면 네컷(이름은 제목용)', (tester) async {
+      SharedPreferences.setMockInitialValues({'diary_page_template_v1': 'fourCut'});
+      await pump(tester, _diary(photos: 1));
+      expect(service.calls.single.$2, DiaryPageTemplate.notebook);
+
+      service.calls.clear();
+      SharedPreferences.setMockInitialValues({'diary_page_template_v1': 'fourCut'});
+      await pump(tester, _diary(photos: 2));
+      expect(service.calls.last, (false, DiaryPageTemplate.fourCut, '구름이'));
     });
   });
 }

@@ -28,7 +28,10 @@ class DiaryPageImages {
   /// 다른 기기에서 아직 올라가는 중이라 이 기기에 파일이 없어 빠진 사진 수.
   final int missingPhotoCount;
 
-  const DiaryPageImages({required this.files, this.missingPhotoCount = 0});
+  /// 글을 앞부분만 넣은 양식인가(폴라로이드형·네컷형, 6차 M-4).
+  final bool textTruncated;
+
+  const DiaryPageImages({required this.files, this.missingPhotoCount = 0, this.textTruncated = false});
 }
 
 /// 렌더 작업 실행기 — 기본은 별도 isolate(테스트는 같은 isolate로 바꿔 끼운다).
@@ -158,12 +161,23 @@ Future<({BookDiaryEntry entry, int missingPhotoCount})> diaryPageEntryFor(Diary 
   return buildBookDiaryEntry(diary, pending);
 }
 
-/// 일기 한 편의 그림일기 장 — 화면 보기([share] false)·공유([share] true).
-final diaryPageImagesProvider =
-    FutureProvider.autoDispose.family<DiaryPageImages, ({Diary diary, String uid, bool share})>((ref, args) async {
-  final built = await diaryPageEntryFor(args.diary, args.uid);
-  final files = await ref.watch(diaryPageImageServiceProvider).generate(built.entry, share: args.share);
-  return DiaryPageImages(files: files, missingPhotoCount: built.missingPhotoCount);
+/// 일기 한 편의 엔진 입력(+ 빠진 사진 수) — 양식 고르기(사진 수)와 이미지 생성이 같이 쓴다.
+final diaryPageEntryProvider = FutureProvider.autoDispose
+    .family<({BookDiaryEntry entry, int missingPhotoCount}), ({Diary diary, String uid})>(
+      (ref, args) => diaryPageEntryFor(args.diary, args.uid),
+    );
+
+/// 일기 한 편의 그림일기 장 — 화면 보기([share] false)·공유([share] true), 고른 양식으로.
+final diaryPageImagesProvider = FutureProvider.autoDispose.family<
+    DiaryPageImages,
+    ({Diary diary, String uid, bool share, DiaryPageTemplate template, String petName})>((ref, args) async {
+  final built = await ref.watch(diaryPageEntryProvider((diary: args.diary, uid: args.uid)).future);
+  final files = await ref
+      .watch(diaryPageImageServiceProvider)
+      .generate(built.entry, share: args.share, template: args.template, petName: args.petName);
+  final truncated = layoutSingleDiary(built.entry, template: args.template, petName: args.petName)
+      .any((p) => p.textTruncated);
+  return DiaryPageImages(files: files, missingPhotoCount: built.missingPhotoCount, textTruncated: truncated);
 });
 
 /// 바이트가 PNG인지(공유 파일이 원본 사진 파일이 아닌지 확인할 때).
