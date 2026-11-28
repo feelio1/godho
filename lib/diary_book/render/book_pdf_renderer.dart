@@ -52,6 +52,50 @@ class BookPalette {
   /// 쪽 둘레의 아주 옅은 테두리(그림자 없음) — 6차 M-1.
   static const canvasPaper = creamFrame;
   static const pageEdge = PdfColor.fromInt(0xFFE9DDC6);
+
+  // ── 일기 한 장 양식(6차) — 빨강·주황 계열 없이 네이비·버터·크림·모래 ──────
+
+  /// 폴라로이드형 바탕 모래색 종이와 그 점무늬.
+  static const sand = PdfColor.fromInt(0xFFF3EADB);
+  static const sandDot = PdfColor.fromInt(0xFFE8DBC3);
+
+  /// 폴라로이드 흰 틀과 아주 옅은 둘레선(그림자 없음).
+  static const polaroidWhite = PdfColor.fromInt(0xFFFFFFFC);
+  static const polaroidEdge = PdfColor.fromInt(0xFFE2D6C0);
+
+  /// 마스킹테이프 — 버터색(앱 butter #FFE58A)을 흰 바탕에 옅게 얹은 느낌의 단색.
+  static const tape = PdfColor.fromInt(0xFFFFEBA8);
+  static const tapeEdge = PdfColor.fromInt(0xFFF3DC8E);
+
+  /// 발자국 — 바탕보다 조금 진한 옅은 모래색.
+  static const paw = PdfColor.fromInt(0xFFE1D1B3);
+
+  /// 앱 토큰 butter / onNavyCaption (네컷형 제목·작은 글자).
+  static const butter = PdfColor.fromInt(0xFFFFE58A);
+  static const onNavyCaption = PdfColor.fromInt(0xFFD6E2F3);
+
+  /// 양식 장식에 쓰는 색 전부(테스트가 빨강·주황 계열이 없는지 확인한다).
+  static const templateColors = [
+    navy,
+    navyLight,
+    cream,
+    creamFrame,
+    sand,
+    sandDot,
+    polaroidWhite,
+    polaroidEdge,
+    tape,
+    tapeEdge,
+    paw,
+    butter,
+    onNavyCaption,
+    cloud,
+    snow,
+    ink,
+    muted,
+    placeholder,
+    shareFooter,
+  ];
 }
 
 const double _mm = PdfPageFormat.mm;
@@ -96,12 +140,14 @@ Future<Uint8List> renderBookPdf(
   for (final page in layout.pages) {
     doc.addPage(
       pw.Page(
-        pageFormat: format,
+        pageFormat: canvas == null && isTemplatePage(page)
+            ? PdfPageFormat(kDiaryPageCanvas.widthMm * _mm, kDiaryPageCanvas.heightMm * _mm, marginAll: 0)
+            : format,
         margin: pw.EdgeInsets.zero,
         // 실제 배치·그리기는 save() 때 쪽 순서대로 일어난다 — 진행 표시와
         // 사진 읽기를 여기서 해 사진을 한 번에 다 들고 있지 않게 한다.
         build: (context) {
-          final widget = canvas == null ? r.page(page) : r.onCanvas(page, canvas);
+          final widget = r.onCanvas(page, canvas);
           onProgress?.call(page.pageNumber, total);
           return widget;
         },
@@ -110,6 +156,9 @@ Future<Uint8List> renderBookPdf(
   }
   return doc.save();
 }
+
+/// 처음부터 3:4 판 좌표로 배치되는 양식 쪽(폴라로이드형·네컷형).
+bool isTemplatePage(BookPage page) => page is PolaroidPage;
 
 /// mm(왼쪽 위 원점) 좌표로 그리는 캔버스 — pdf 캔버스는 왼쪽 아래 원점·pt.
 class _MmCanvas {
@@ -159,6 +208,8 @@ class _MmCanvas {
 
   void circle(double cx, double cy, double r) => g.drawEllipse(x(cx), y(cy), r * _mm, r * _mm);
 
+  void ellipse(double cx, double cy, double rx, double ry) => g.drawEllipse(x(cx), y(cy), rx * _mm, ry * _mm);
+
   void fill(PdfColor color) {
     g
       ..setFillColor(color)
@@ -199,7 +250,10 @@ class _Renderer {
 
   /// 3:4 판 위의 한 장 — 공책형 쪽은 [notebookPageRect] 자리에 그대로 앉히고
   /// 남는 위아래·좌우는 종이색 바탕으로 채운다.
-  pw.Widget onCanvas(BookPage page, DiaryPageCanvas canvas) {
+  /// [canvas]가 null이면 책처럼 판형 그대로(양식 쪽은 기본 3:4 판).
+  pw.Widget onCanvas(BookPage page, DiaryPageCanvas? canvas) {
+    if (isTemplatePage(page)) return templatePage(page, canvas ?? kDiaryPageCanvas);
+    if (canvas == null) return this.page(page);
     final place = notebookPageRect(spec, canvas);
     return pw.Stack(
       fit: pw.StackFit.expand,
@@ -240,6 +294,8 @@ class _Renderer {
       case SummaryPage():
         painters.add(_paper);
         _summary(page, overlays);
+      case PolaroidPage():
+        return templatePage(page, kDiaryPageCanvas);
     }
     // 쪽 번호 자리 = 원고지 아래, 안전 영역 안쪽 하단 띠.
     final footerRect = MmRect(spec.safeMm, spec.heightMm - spec.safeMm - 5, spec.contentWidthMm, 5);
@@ -296,7 +352,9 @@ class _Renderer {
   );
 
   /// 사진 한 칸 — 엔진이 정한 crop 영역만 칸에 보이게 확대·이동 후 잘라낸다.
-  pw.Widget _photo(PhotoSlot slot, double radiusMm) {
+  pw.Widget _photo(PhotoSlot slot, double radiusMm) => _at(slot.rect, _photoContent(slot, radiusMm));
+
+  pw.Widget _photoContent(PhotoSlot slot, double radiusMm) {
     final w = slot.rect.width * _mm;
     final h = slot.rect.height * _mm;
     pw.Widget content;
@@ -327,13 +385,10 @@ class _Renderer {
         ],
       );
     }
-    return _at(
-      slot.rect,
-      pw.ClipRRect(
-        horizontalRadius: radiusMm * _mm,
-        verticalRadius: radiusMm * _mm,
-        child: pw.SizedBox(width: w, height: h, child: content),
-      ),
+    return pw.ClipRRect(
+      horizontalRadius: radiusMm * _mm,
+      verticalRadius: radiusMm * _mm,
+      child: pw.SizedBox(width: w, height: h, child: content),
     );
   }
 
@@ -484,9 +539,180 @@ class _Renderer {
       ..add(_text(page.footerRect, kBookFooterText, _label(6.5, BookPalette.muted)));
   }
 
+  // ── 일기 한 장 양식(6차) ───────────────────────────────────────────
+
+  /// 3:4 판 좌표로 배치된 양식 쪽 — 공유 이미지면 판 안쪽 하단(안전 영역 안)에
+  /// "펫클로 만든 그림일기"를 작고 옅게.
+  pw.Widget templatePage(BookPage page, DiaryPageCanvas canvas) {
+    final painters = <void Function(_MmCanvas)>[];
+    final overlays = <pw.Widget>[];
+    var footerColor = BookPalette.shareFooter;
+    switch (page) {
+      case PolaroidPage():
+        _polaroid(page, canvas, painters, overlays);
+      default:
+        throw StateError('not a template page: ${page.runtimeType}');
+    }
+    if (shareFooter != null) {
+      final footerRect = MmRect(canvas.safeMm, canvas.heightMm - canvas.safeMm - 5, canvas.widthMm - canvas.safeMm * 2, 5);
+      overlays.add(_text(footerRect, shareFooter!, _label(kShareFooterFontPt, footerColor)));
+    }
+    return pw.Stack(
+      fit: pw.StackFit.expand,
+      children: [
+        pw.CustomPaint(
+          size: PdfPoint(canvas.widthMm * _mm, canvas.heightMm * _mm),
+          painter: (g, size) {
+            final c = _MmCanvas(g, canvas.heightMm);
+            for (final paint in painters) {
+              paint(c);
+            }
+          },
+        ),
+        ...overlays,
+      ],
+    );
+  }
+
+  void _polaroid(
+    PolaroidPage page,
+    DiaryPageCanvas canvas,
+    List<void Function(_MmCanvas)> painters,
+    List<pw.Widget> overlays,
+  ) {
+    painters.add((c) {
+      c.fillRect(MmRect(0, 0, canvas.widthMm, canvas.heightMm), BookPalette.sand);
+      const step = 4.0;
+      for (var y = step / 2; y < canvas.heightMm; y += step) {
+        for (var x = step / 2; x < canvas.widthMm; x += step) {
+          c.circle(x, y, 0.16);
+        }
+      }
+      c.fill(BookPalette.sandDot);
+      for (final paw in page.paws) {
+        _pawPrint(c, paw);
+      }
+      // 날짜 도장 — 네이비 원 테두리(겹선).
+      final st = page.stampRect;
+      c.circle(st.centerX, st.centerY, st.width / 2);
+      c.stroke(BookPalette.navy, 0.55);
+      c.circle(st.centerX, st.centerY, st.width / 2 - 1.3);
+      c.stroke(BookPalette.navy, 0.22);
+      final icon = page.weatherIcon;
+      if (icon != null) _weatherIcon(c, icon, sunColor: BookPalette.navy);
+    });
+    final st = page.stampRect;
+    overlays
+      ..add(_text(MmRect(st.x + 3, st.y + st.height * 0.2, st.width - 6, st.height * 0.24), page.stampYear,
+          _label(7, BookPalette.navy)))
+      ..add(_text(MmRect(st.x + 2.5, st.y + st.height * 0.46, st.width - 5, st.height * 0.32), page.stampDate,
+          _label(11, BookPalette.navy)));
+    for (final card in page.cards) {
+      overlays.add(_polaroidCard(card));
+    }
+  }
+
+  /// 폴라로이드 한 장 — 틀·사진·캡션·테이프를 틀 기준 좌표로 그리고 틀 가운데를
+  /// 중심으로 통째로 기울인다(엔진 각도는 시계 방향 +, pdf는 반시계 +).
+  pw.Widget _polaroidCard(PolaroidCard card) {
+    final f = card.frame;
+    pw.Widget rel(MmRect r, pw.Widget child) => pw.Positioned(
+      left: (r.x - f.x) * _mm,
+      top: (r.y - f.y) * _mm,
+      child: pw.SizedBox(width: r.width * _mm, height: r.height * _mm, child: child),
+    );
+    final children = <pw.Widget>[
+      pw.CustomPaint(
+        size: PdfPoint(f.width * _mm, f.height * _mm),
+        painter: (g, size) {
+          final c = _MmCanvas(g, f.height);
+          c.roundRect(MmRect(0, 0, f.width, f.height), 1.0,
+              fill: BookPalette.polaroidWhite, stroke: BookPalette.polaroidEdge, strokeMm: 0.25);
+        },
+      ),
+      rel(card.photo.rect, _photoContent(card.photo, 0.4)),
+    ];
+    final caption = card.captionRect;
+    if (caption != null && card.captionLines.isNotEmpty) {
+      // 줄 높이는 칸을 최대 줄 수로 나눈 값, 줄이 적으면 칸 안에서 세로 가운데.
+      final lineH = caption.height / PolaroidMetrics.captionMaxLines;
+      final top = caption.y + (caption.height - lineH * card.captionLines.length) / 2;
+      for (final (i, line) in card.captionLines.indexed) {
+        children.add(rel(
+          MmRect(caption.x, top + lineH * i, caption.width, lineH),
+          pw.FittedBox(
+            fit: pw.BoxFit.scaleDown,
+            child: pw.Text(line, style: _hand(card.captionEmMm * _mm, BookPalette.ink)),
+          ),
+        ));
+      }
+    }
+    final tape = card.tape;
+    if (tape != null) {
+      children.add(rel(
+        tape,
+        pw.CustomPaint(
+          size: PdfPoint(tape.width * _mm, tape.height * _mm),
+          painter: (g, size) {
+            final c = _MmCanvas(g, tape.height);
+            final w = tape.width;
+            final h = tape.height;
+            // 양 끝을 톱니처럼 살짝 뜯은 모양.
+            c.moveTo(0, 0);
+            c.lineTo(w, 0);
+            for (var i = 0; i < 4; i++) {
+              c.lineTo(w - (i.isEven ? 0.9 : 0), h * (i + 1) / 4);
+            }
+            c.lineTo(0, h);
+            for (var i = 3; i >= 0; i--) {
+              c.lineTo(i.isEven ? 0.9 : 0, h * i / 4);
+            }
+            c.g.closePath();
+            c.fill(BookPalette.tape);
+            c.g.drawRect(c.x(0), c.y(h), w * _mm, h * _mm);
+            c.stroke(BookPalette.tapeEdge, 0.15);
+          },
+        ),
+      ));
+    }
+    return pw.Positioned(
+      left: f.x * _mm,
+      top: f.y * _mm,
+      child: pw.SizedBox(
+        width: f.width * _mm,
+        height: f.height * _mm,
+        child: pw.Transform.rotate(
+          angle: -card.rotationDeg * math.pi / 180,
+          child: pw.Stack(overflow: pw.Overflow.visible, children: children),
+        ),
+      ),
+    );
+  }
+
+  /// 작은 발자국 — 발바닥 하나 + 발가락 넷(벡터).
+  void _pawPrint(_MmCanvas c, PawPrint paw) {
+    final s = paw.sizeMm;
+    final a = paw.rotationDeg * math.pi / 180;
+    (double, double) at(double dx, double dy) =>
+        (paw.centerX + dx * math.cos(a) - dy * math.sin(a), paw.centerY + dx * math.sin(a) + dy * math.cos(a));
+    final (px, py) = at(0, s * 0.18);
+    c.ellipse(px, py, s * 0.30, s * 0.25);
+    for (final (dx, dy, r) in [
+      (-s * 0.34, -s * 0.12, s * 0.12),
+      (-s * 0.13, -s * 0.33, s * 0.13),
+      (s * 0.13, -s * 0.33, s * 0.13),
+      (s * 0.34, -s * 0.12, s * 0.12),
+    ]) {
+      final (tx, ty) = at(dx, dy);
+      c.circle(tx, ty, r);
+    }
+    c.fill(BookPalette.paw);
+  }
+
   // ── 날씨 아이콘(벡터) ────────────────────────────────────────────────
 
-  void _weatherIcon(_MmCanvas c, WeatherIconSlot icon) {
+  /// [sunColor]: "구름 조금"의 해 색 — 양식 장식에서는 네이비(주황 계열 없이).
+  void _weatherIcon(_MmCanvas c, WeatherIconSlot icon, {PdfColor sunColor = BookPalette.sun}) {
     final cx = icon.centerX;
     final cy = icon.centerY;
     final s = icon.sizeMm;
@@ -494,7 +720,7 @@ class _Renderer {
       case BookWeather.sunny:
         _sun(c, cx, cy, s, BookPalette.navy);
       case BookWeather.partlyCloudy:
-        _sun(c, cx - s * 0.18, cy - s * 0.15, s * 0.7, BookPalette.sun);
+        _sun(c, cx - s * 0.18, cy - s * 0.15, s * 0.7, sunColor);
         _cloud(c, cx + s * 0.08, cy + s * 0.12, s * 0.8, BookPalette.cloud);
       case BookWeather.cloudy:
         _cloud(c, cx, cy, s, BookPalette.cloud);

@@ -299,6 +299,91 @@ class SummaryPage extends BookPage {
 
 const String kBookFooterText = '펫클로 만든 그림일기';
 
+// ── 일기 한 장 양식(6차 업데이트) — 3:4 판 좌표(mm) ─────────────────────────
+
+/// 폴라로이드 한 장. 좌표는 기울이기 전 값이고, 렌더러가 틀 가운데를 중심으로
+/// [rotationDeg]만큼(시계 방향 +) 통째로 돌려 그린다.
+class PolaroidCard {
+  final MmRect frame;
+  final double rotationDeg;
+  final PhotoSlot photo;
+
+  /// 틀 위쪽 마스킹테이프(앞 장만) — 틀 위 가장자리에 걸치고, 틀 위 여백 안까지만
+  /// 내려와 사진을 가리지 않는다.
+  final MmRect? tape;
+
+  /// 틀 아래 여백의 캡션 자리(앞 장만, 캡션이 없으면 null).
+  final MmRect? captionRect;
+  final List<String> captionLines;
+
+  /// 캡션 손글씨 크기(em, mm).
+  final double captionEmMm;
+
+  const PolaroidCard({
+    required this.frame,
+    required this.rotationDeg,
+    required this.photo,
+    this.tape,
+    this.captionRect,
+    this.captionLines = const [],
+    this.captionEmMm = 0,
+  });
+}
+
+/// 작은 발자국 하나(장식).
+class PawPrint {
+  final double centerX;
+  final double centerY;
+  final double sizeMm;
+  final double rotationDeg;
+
+  const PawPrint({required this.centerX, required this.centerY, required this.sizeMm, required this.rotationDeg});
+}
+
+/// 폴라로이드형 — 모래색 종이 위 흰 폴라로이드 틀(사진 2장 이상이면 둘째 장이
+/// 뒤에 겹침), 캡션, 테이프·날짜 도장·발자국·날씨 장식.
+class PolaroidPage extends BookPage {
+  final String diaryId;
+
+  /// 그리는 순서(뒤 → 앞) — 마지막이 앞 장(테이프·캡션이 있는 장).
+  final List<PolaroidCard> cards;
+
+  /// 날짜 도장(원)의 외접 사각형과 글자("2026" / "11.29").
+  final MmRect stampRect;
+  final String stampYear;
+  final String stampDate;
+
+  /// 도장 옆 날씨 아이콘 하나(날씨를 안 골랐으면 null).
+  final WeatherIconSlot? weatherIcon;
+  final List<PawPrint> paws;
+
+  /// 글이 비어 활동 라벨을 캡션으로 썼는가.
+  final bool captionFromActivities;
+
+  final bool captionTruncated;
+
+  const PolaroidPage({
+    required int pageNumber,
+    required this.diaryId,
+    required this.cards,
+    required this.stampRect,
+    required this.stampYear,
+    required this.stampDate,
+    required this.weatherIcon,
+    required this.paws,
+    required this.captionFromActivities,
+    required this.captionTruncated,
+  }) : super(pageNumber);
+
+  PolaroidCard get front => cards.last;
+
+  @override
+  bool get textTruncated => captionTruncated;
+
+  @override
+  bool get hasLowResolutionPhoto => cards.any((c) => c.photo.lowResolution);
+}
+
 class BookLayout {
   final List<BookPage> pages;
 

@@ -82,8 +82,9 @@ List<BookPage> layoutSingleDiary(
 }) {
   final effective = diaryPageTemplateAvailable(template, entry.photos.length) ? template : DiaryPageTemplate.notebook;
   switch (effective) {
-    case DiaryPageTemplate.notebook:
     case DiaryPageTemplate.polaroid:
+      return [layoutPolaroidPage(entry, canvas: canvas, minPhotoDpi: spec.minPhotoDpi)];
+    case DiaryPageTemplate.notebook:
     case DiaryPageTemplate.fourCut:
       final pages = <BookPage>[];
       _addDiaryPages(spec, entry, pages);
