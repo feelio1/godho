@@ -101,7 +101,7 @@ class BookPalette {
 const double _mm = PdfPageFormat.mm;
 
 /// 렌더러 버전 — 그리는 방식이 바뀌면 올려서 캐시된 미리보기를 무효화한다.
-const int kBookRendererVersion = 5;
+const int kBookRendererVersion = 6;
 
 /// 공유 이미지 하단 표시 글자 크기(pt) — 쪽 안쪽 하단 여백(원고지 아래, 안전
 /// 영역 안, 쪽 번호 자리)에 작게.

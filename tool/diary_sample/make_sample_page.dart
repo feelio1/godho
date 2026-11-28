@@ -5,8 +5,9 @@
 //
 //   dart run tool/diary_sample/make_sample_page.dart [양식 견본 폴더]
 //
-// 폴라로이드형·네컷형 견본 PNG(가로 1080px)도 같이 만들어 [양식 견본 폴더]
+// 사진카드형(폴라로이드형) 견본 PNG(가로 1080px)도 같이 만들어 [양식 견본 폴더]
 // (기본 build/diary_samples, 저장소에 넣지 않음)에 둔다 — 앱 에셋에는 넣지 않는다.
+// 네컷형 견본은 만들지 않는다(같은 그림 4장이 반복돼 견본으로 어색하다).
 //
 // 견본이라 사진 자리에 구름이 그림을 쓴다(사용자 일기 장·책에는 마스코트를
 // 넣지 않는다).
@@ -70,5 +71,4 @@ Future<void> main(List<String> args) async {
   await render(DiaryPageTemplate.notebook, 1, [(320, 'assets/diary/sample_page'), (640, 'assets/diary/2.0x/sample_page')]);
   // 완료 보고·SNS 안내용 견본(앱 에셋 아님).
   await render(DiaryPageTemplate.polaroid, 2, [(1080, '$samplesDir/sample_polaroid')]);
-  await render(DiaryPageTemplate.fourCut, 4, [(1080, '$samplesDir/sample_four_cut')]);
 }

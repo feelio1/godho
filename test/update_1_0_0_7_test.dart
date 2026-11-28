@@ -381,6 +381,23 @@ void main() {
       expect(page.line, isNull);
     });
 
+    test('묶음은 판 세로 가운데, 사진 2장이면 사진 → 제목·날짜 → 글 카드 순서', () {
+      for (final n in [2, 3, 4]) {
+        final page = fourCut(_entry(photos: n));
+        final groupTop = page.photos.first.rect.y;
+        final groupBottom = page.textCard?.rect.bottom ?? page.dateCard?.rect.bottom ?? page.lineRect?.bottom ?? page.infoRect.bottom;
+        final bottom = n == 3 ? (page.lineRect?.bottom ?? page.infoRect.bottom) : groupBottom;
+        const areaTop = 10.0;
+        final areaBottom = kDiaryPageCanvas.heightMm - FourCutMetrics.groupBottomInset;
+        expect(groupTop - areaTop, closeTo(areaBottom - bottom, 1e-6), reason: '$n장');
+      }
+      final two = fourCut(_entry(photos: 2));
+      expect(two.photos.map((s) => s.rect.y).toSet(), hasLength(1), reason: '사진 한 줄');
+      expect(two.titleRect.y, greaterThan(two.photos.first.rect.bottom));
+      expect(two.infoRect.y, greaterThan(two.titleRect.bottom - 1e-9));
+      expect(two.textCard!.rect.y, greaterThan(two.infoRect.bottom));
+    });
+
     test('제목·정보 줄·글 한 줄: "{이름}의 하루 네컷", "2026.11.29 · 맑음 · 산책 · 간식", 1줄 넘치면 "…"', () {
       final page = fourCut(_entry(photos: 4, text: '목욕하고 드라이기 바람에 깜짝 놀랐다. ' * 4));
       expect(page.title, '구름이의 하루 네컷');
@@ -473,11 +490,12 @@ void main() {
       expect(await prefs.load(), DiaryPageTemplate.fourCut);
     });
 
-    testWidgets('기본은 공책형, 칩 3개(공책·폴라로이드·네컷), 못 쓰는 양식은 회색 안내만', (tester) async {
+    testWidgets('기본은 공책형, 칩 3개(공책·사진카드·네컷), 못 쓰는 양식은 회색 안내만', (tester) async {
       SharedPreferences.setMockInitialValues({});
       await pump(tester, _diary(photos: 1));
       expect(find.text('공책'), findsOneWidget);
-      expect(find.text('폴라로이드'), findsOneWidget);
+      expect(find.text('사진카드'), findsOneWidget);
+      expect(find.text('폴라로이드'), findsNothing);
       expect(find.text('네컷'), findsOneWidget);
       expect(service.calls, [(false, DiaryPageTemplate.notebook, '')]);
       expect(find.text(kDiaryPageTruncatedNotice), findsNothing, reason: '공책형은 자르지 않는다');

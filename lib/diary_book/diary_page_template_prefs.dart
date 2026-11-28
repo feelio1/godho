@@ -40,10 +40,10 @@ String? diaryPageTemplateUnavailableNotice(DiaryPageTemplate template) => switch
       DiaryPageTemplate.fourCut => '사진이 2장 이상 있을 때 쓸 수 있어요',
     };
 
-/// 칩 이름.
+/// 칩 이름 — 폴라로이드형(코드 이름 polaroid)은 화면에서 "사진카드"로 부른다.
 String diaryPageTemplateLabel(DiaryPageTemplate template) => switch (template) {
       DiaryPageTemplate.notebook => '공책',
-      DiaryPageTemplate.polaroid => '폴라로이드',
+      DiaryPageTemplate.polaroid => '사진카드',
       DiaryPageTemplate.fourCut => '네컷',
     };
 
