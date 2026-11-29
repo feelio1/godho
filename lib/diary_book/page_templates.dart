@@ -10,6 +10,7 @@ import 'book_input.dart';
 import 'book_layout.dart';
 import 'book_spec.dart';
 import 'book_text.dart';
+import 'manuscript.dart';
 import 'photo_slots.dart';
 
 /// 그림일기 장 양식 — 공책형(책과 같은 쪽)·폴라로이드형·네컷형.
@@ -150,71 +151,224 @@ bool rectsOverlap(MmRect a, MmRect b) => a.x < b.right && b.x < a.right && a.y <
 String stampDateLabel(DateTime d) =>
     '${d.month.toString().padLeft(2, '0')}.${d.day.toString().padLeft(2, '0')}';
 
-// ── 폴라로이드형 배치(6차 M-2) ─────────────────────────────────────────────
+// ── 공책형(공유·화면용) 배치(6차-2 P-1) ──────────────────────────────────────
+
+/// [layoutSingleDiary]의 공책형 배치 — 책 쪽 그대로(기본, 책·이전 동작) 또는
+/// 공유·화면 전용 3:4 장(원고지 8칸).
+enum NotebookLayout { book, sheet }
+
+class NotebookSheetMetrics {
+  static const margin = 12.0;
+  static const headerHeight = 13.5;
+  static const headerDateFraction = 0.6;
+  static const weatherLabelWidth = 9.0;
+  static const activityGap = 3.5;
+  static const activityRowHeight = 7.0;
+  static const activityLabelWidth = 20.0;
+  static const activityToPicture = 4.0;
+  static const pictureBoxHeight = 70.0;
+  static const pictureToGrid = 4.0;
+
+  /// 원고지 칸 수 — 그림일기장처럼 칸이 적다.
+  static const columns = 8;
+
+  /// 원고지 아래 끝 = 판 아래에서 이만큼 위(하단 표시 띠와 여백).
+  static const footerReserve = 17.0;
+  static const continuationHeaderHeight = 8.0;
+  static const continuationGap = 4.0;
+
+  /// 사진 1장: 흰 테두리 인화 사진.
+  static const printInsetX = 7.0;
+  static const printInsetTop = 6.0;
+  static const printInsetBottom = 6.0;
+  static const printBorder = 1.8;
+  static const printRotationDeg = 1.2;
+  static const tapeLength = 24.0;
+  static const tapeWidth = 7.5;
+  static const tapeAngle = 32.0;
+  static const tapeInsetX = 4.0;
+}
+
+const _weekdayChars = ['월', '화', '수', '목', '금', '토', '일'];
+
+/// "2026 년 11 월 29 일 일 요일" — 숫자와 요일 글자는 손글씨, 나머지는 인쇄체.
+List<DatePart> notebookDateParts(DateTime d) => [
+      DatePart('${d.year}', handwritten: true),
+      const DatePart('년', handwritten: false),
+      DatePart('${d.month}', handwritten: true),
+      const DatePart('월', handwritten: false),
+      DatePart('${d.day}', handwritten: true),
+      const DatePart('일', handwritten: false),
+      DatePart(_weekdayChars[d.weekday - 1], handwritten: true),
+      const DatePart('요일', handwritten: false),
+    ];
+
+/// 공책형(공유·화면용) — 3:4 판에 직접 배치한다. 책 쪽 배치와 따로다(책은 12칸 그대로).
+List<BookPage> layoutNotebookSheet(BookDiaryEntry entry, {required DiaryPageCanvas canvas, double minPhotoDpi = 150}) {
+  const m = NotebookSheetMetrics.margin;
+  final w = canvas.widthMm - m * 2;
+  const hh = NotebookSheetMetrics.headerHeight;
+  final header = MmRect(m, m, w, hh);
+  final dividerX = m + w * NotebookSheetMetrics.headerDateFraction;
+  final dateRect = MmRect(m + 3, m, dividerX - m - 5, hh);
+  final weatherLabelRect = MmRect(dividerX + 2.5, m, NotebookSheetMetrics.weatherLabelWidth, hh);
+  final iconsLeft = weatherLabelRect.right + 1;
+  final iconCell = (header.right - 2 - iconsLeft) / BookWeather.values.length;
+  final iconSize = (iconCell - 1.6).clamp(3.0, 6.5).toDouble();
+  final icons = [
+    for (final (i, weather) in BookWeather.values.indexed)
+      WeatherIconSlot(weather: weather, centerX: iconsLeft + iconCell * (i + 0.5), centerY: header.centerY, sizeMm: iconSize),
+  ];
+  WeatherMark? mark;
+  if (entry.weather != null) {
+    final slot = icons[entry.weather!.index];
+    mark = WeatherMark(centerX: slot.centerX, centerY: slot.centerY, radiusMm: iconSize / 2 + 1.1);
+  }
+
+  final activityTop = header.bottom + NotebookSheetMetrics.activityGap;
+  final labelRect = MmRect(m + 1, activityTop, NotebookSheetMetrics.activityLabelWidth, NotebookSheetMetrics.activityRowHeight);
+  final textRect = MmRect(labelRect.right + 2, activityTop, w - NotebookSheetMetrics.activityLabelWidth - 3,
+      NotebookSheetMetrics.activityRowHeight);
+  final lineY = activityTop + NotebookSheetMetrics.activityRowHeight + 0.8;
+  final contentTop = lineY + NotebookSheetMetrics.activityToPicture;
+
+  final photos = entry.photos.take(kBookMaxPhotosPerPage).toList();
+  MmRect? box;
+  MmRect? printRect;
+  final slots = <PhotoSlot>[];
+  final tapes = <TapeStrip>[];
+  var gridTop = contentTop;
+  if (photos.isNotEmpty) {
+    box = MmRect(m, contentTop, w, NotebookSheetMetrics.pictureBoxHeight);
+    if (photos.length == 1) {
+      printRect = MmRect(
+        box.x + NotebookSheetMetrics.printInsetX,
+        box.y + NotebookSheetMetrics.printInsetTop,
+        box.width - NotebookSheetMetrics.printInsetX * 2,
+        box.height - NotebookSheetMetrics.printInsetTop - NotebookSheetMetrics.printInsetBottom,
+      );
+      slots.add(buildPhotoSlot(photos.first, printRect.inset(NotebookSheetMetrics.printBorder), minDpi: minPhotoDpi));
+      // 위 두 모서리(인화 사진 기울기 반영)에 버터색 테이프 — 모서리를 살짝 덮는다.
+      for (final (cornerX, sign) in [(printRect.x, -1.0), (printRect.right, 1.0)]) {
+        final (tx, ty) = rotatePoint(cornerX, printRect.y, NotebookSheetMetrics.printRotationDeg, printRect.centerX,
+            printRect.centerY);
+        tapes.add(TapeStrip(
+          centerX: tx - sign * NotebookSheetMetrics.tapeInsetX,
+          centerY: ty,
+          length: NotebookSheetMetrics.tapeLength,
+          width: NotebookSheetMetrics.tapeWidth,
+          rotationDeg: sign * NotebookSheetMetrics.tapeAngle,
+        ));
+      }
+    } else {
+      final rects = photoSlotRects(box.inset(1.5), photos.length);
+      for (final (i, rect) in rects.indexed) {
+        slots.add(buildPhotoSlot(photos[i], rect, minDpi: minPhotoDpi));
+      }
+    }
+    gridTop = box.bottom + NotebookSheetMetrics.pictureToGrid;
+  }
+
+  const cols = NotebookSheetMetrics.columns;
+  final cell = w / cols;
+  final bottomLimit = canvas.heightMm - NotebookSheetMetrics.footerReserve;
+  int rowsFor(double top) {
+    final rows = ((bottomLimit - top) / cell + 1e-9).floor();
+    return rows < 1 ? 1 : rows;
+  }
+
+  final firstRows = rowsFor(gridTop);
+  const contTop = m + NotebookSheetMetrics.continuationHeaderHeight + NotebookSheetMetrics.continuationGap;
+  final contRows = rowsFor(contTop);
+  final chunks = paginateManuscript(
+    layoutManuscriptLines(entry.text, columns: cols),
+    firstPageRows: firstRows,
+    continuationRows: contRows,
+    columns: cols,
+  );
+  ManuscriptGrid grid(double top, int rows, List<List<String>> cells) => ManuscriptGrid(
+        rect: MmRect(m, top, cell * cols, cell * rows),
+        cellMm: cell,
+        columns: cols,
+        rows: rows,
+        cells: cells,
+      );
+
+  final pages = <BookPage>[
+    NotebookSheetPage(
+      pageNumber: 1,
+      diaryId: entry.id,
+      headerRect: header,
+      headerDividerX: dividerX,
+      dateRect: dateRect,
+      dateParts: notebookDateParts(entry.date),
+      weatherLabelRect: weatherLabelRect,
+      weatherIcons: icons,
+      weatherMark: mark,
+      activityLabelRect: labelRect,
+      activityTextRect: textRect,
+      activityText: entry.activities.join(', '),
+      activityLineStartX: textRect.x,
+      activityLineEndX: header.right,
+      activityLineY: lineY,
+      pictureBox: box,
+      photos: slots,
+      printRect: printRect,
+      printRotationDeg: printRect == null ? 0 : NotebookSheetMetrics.printRotationDeg,
+      tapes: tapes,
+      grid: grid(gridTop, firstRows, chunks.first),
+    ),
+  ];
+  for (final cells in chunks.skip(1)) {
+    pages.add(NotebookSheetContinuationPage(
+      pageNumber: pages.length + 1,
+      diaryId: entry.id,
+      dateLabel: bookDateLabel(entry.date),
+      headerRect: MmRect(m, m, w, NotebookSheetMetrics.continuationHeaderHeight),
+      grid: grid(contTop, contRows, cells),
+    ));
+  }
+  return pages;
+}
+
+/// ([x], [y])를 ([cx], [cy]) 중심으로 [deg]도(시계 방향 +) 돌린 점.
+(double, double) rotatePoint(double x, double y, double deg, double cx, double cy) {
+  final a = deg * math.pi / 180;
+  return (cx + (x - cx) * math.cos(a) - (y - cy) * math.sin(a), cy + (x - cx) * math.sin(a) + (y - cy) * math.cos(a));
+}
+
+// ── 사진카드형(코드 이름 polaroid) 배치(6차-2 P-2) ───────────────────────────
 
 class PolaroidMetrics {
-  static const frameWidth = 112.0;
-  static const sideMargin = 6.0;
-  static const topMargin = 6.0;
-
-  /// 폴라로이드처럼 아래 여백이 넓다.
-  static const bottomMargin = 30.0;
-
-  /// 사진 칸 세로/가로 — 정사각형(1.0)~4:5(1.25). 세로 사진을 덜 자르게.
-  static const minPhotoHw = 1.0;
-  static const maxPhotoHw = 1.25;
-  static const frontRotationDeg = -4.0;
-  static const backRotationDeg = 4.0;
-  static const backOffsetX = 9.0;
-  static const backOffsetY = -3.0;
-
-  /// 틀 가운데 높이 — 아래쪽(도장·발자국 줄)을 남긴다.
-  static const centerY = 99.0;
+  /// 즉석사진 비율 — 틀 54:86, 사진 칸 46:62(세로 약 3:4).
+  static const frameWidth = 100.0;
+  static const frameAspectHw = 86 / 54;
+  static const photoWidthRatio = 46 / 54;
+  static const photoAspectHw = 62 / 46;
+  static const rotationDeg = -3.0;
+  static const centerY = 95.0;
   static const captionInsetX = 7.0;
-  static const captionTopGap = 3.5;
-  static const captionLineMm = 10.0;
-  static const captionEmMm = 7.4;
-  static const captionMaxLines = 2;
-  static const tapeWidth = 34.0;
-  static const tapeHeight = 9.0;
-  static const stampRadius = 11.5;
+  static const captionHeight = 12.0;
+  static const captionEmMm = 8.0;
+  static const captionMaxLines = 1;
+  static const stampRadius = 11.0;
 }
 
 PolaroidPage layoutPolaroidPage(BookDiaryEntry entry, {required DiaryPageCanvas canvas, double minPhotoDpi = 150}) {
   assert(entry.photos.isNotEmpty);
-  final first = entry.photos.first;
-  final hw = first.hasKnownSize
-      ? (first.heightPx / first.widthPx).clamp(PolaroidMetrics.minPhotoHw, PolaroidMetrics.maxPhotoHw).toDouble()
-      : PolaroidMetrics.minPhotoHw;
-  const photoW = PolaroidMetrics.frameWidth - PolaroidMetrics.sideMargin * 2;
-  final photoH = photoW * hw;
-  final frameH = PolaroidMetrics.topMargin + photoH + PolaroidMetrics.bottomMargin;
-  final cx = canvas.widthMm / 2;
-  const cy = PolaroidMetrics.centerY;
-
-  MmRect frameAt(double centerX, double centerY) =>
-      MmRect(centerX - PolaroidMetrics.frameWidth / 2, centerY - frameH / 2, PolaroidMetrics.frameWidth, frameH);
-  MmRect photoIn(MmRect frame) =>
-      MmRect(frame.x + PolaroidMetrics.sideMargin, frame.y + PolaroidMetrics.topMargin, photoW, photoH);
-
-  final cards = <PolaroidCard>[];
-  if (entry.photos.length >= 2) {
-    final back = frameAt(cx + PolaroidMetrics.backOffsetX, cy + PolaroidMetrics.backOffsetY);
-    cards.add(PolaroidCard(
-      frame: back,
-      rotationDeg: PolaroidMetrics.backRotationDeg,
-      photo: buildPhotoSlot(entry.photos[1], photoIn(back), minDpi: minPhotoDpi),
-    ));
-  }
-
-  // 캡션: 글 앞부분 최대 2줄, 글이 없으면 "오늘 한 일" 라벨, 그것도 없으면 없음.
-  final frame = frameAt(cx, cy);
-  final photoRect = photoIn(frame);
+  const fw = PolaroidMetrics.frameWidth;
+  const fh = fw * PolaroidMetrics.frameAspectHw;
+  const pw = fw * PolaroidMetrics.photoWidthRatio;
+  const ph = pw * PolaroidMetrics.photoAspectHw;
+  const side = (fw - pw) / 2;
+  final frame = MmRect(canvas.widthMm / 2 - fw / 2, PolaroidMetrics.centerY - fh / 2, fw, fh);
+  final photoRect = MmRect(frame.x + side, frame.y + side, pw, ph);
+  final bottomMargin = frame.bottom - photoRect.bottom;
   final captionRect = MmRect(
     frame.x + PolaroidMetrics.captionInsetX,
-    photoRect.bottom + PolaroidMetrics.captionTopGap,
-    PolaroidMetrics.frameWidth - PolaroidMetrics.captionInsetX * 2,
-    PolaroidMetrics.captionLineMm * PolaroidMetrics.captionMaxLines,
+    photoRect.bottom + (bottomMargin - PolaroidMetrics.captionHeight) / 2,
+    fw - PolaroidMetrics.captionInsetX * 2,
+    PolaroidMetrics.captionHeight,
   );
   final maxEm = captionRect.width / PolaroidMetrics.captionEmMm;
   var fromActivities = false;
@@ -223,44 +377,45 @@ PolaroidPage layoutPolaroidPage(BookDiaryEntry entry, {required DiaryPageCanvas 
     fromActivities = true;
     wrapped = wrapHandText(entry.activities.join(' · '), maxEm: maxEm, maxLines: PolaroidMetrics.captionMaxLines);
   }
-  final tape = MmRect(
-    frame.centerX - PolaroidMetrics.tapeWidth / 2,
-    frame.y - PolaroidMetrics.tapeHeight / 2,
-    PolaroidMetrics.tapeWidth,
-    PolaroidMetrics.tapeHeight,
-  );
-  cards.add(PolaroidCard(
-    frame: frame,
-    rotationDeg: PolaroidMetrics.frontRotationDeg,
-    photo: buildPhotoSlot(first, photoRect, minDpi: minPhotoDpi),
-    tape: tape,
-    captionRect: wrapped.lines.isEmpty ? null : captionRect,
-    captionLines: wrapped.lines,
-    captionEmMm: PolaroidMetrics.captionEmMm,
-  ));
 
-  // 아래 줄: 오른쪽 날짜 도장(+ 옆에 날씨 하나), 왼쪽 발자국 둘 — 안전 영역 안,
-  // 하단 표시("펫클로 만든 그림일기") 띠보다 위.
-  final bottomRowY = canvas.heightMm - canvas.safeMm - 17;
-  const r = PolaroidMetrics.stampRadius;
-  final stampCx = canvas.widthMm - canvas.safeMm - 22;
-  final stampRect = MmRect(stampCx - r, bottomRowY - r, r * 2, r * 2);
-  final weather = entry.weather == null
-      ? null
-      : WeatherIconSlot(weather: entry.weather!, centerX: stampRect.x - 9, centerY: bottomRowY, sizeMm: 8);
-  final paws = [
-    PawPrint(centerX: canvas.safeMm + 17, centerY: bottomRowY + 2, sizeMm: 7, rotationDeg: -15),
-    PawPrint(centerX: canvas.safeMm + 28.5, centerY: bottomRowY - 6.5, sizeMm: 6, rotationDeg: -25),
+  const rot = PolaroidMetrics.rotationDeg;
+  (double, double) onCard(double x, double y) => rotatePoint(x, y, rot, frame.centerX, frame.centerY);
+  final (topX, topY) = onCard(frame.centerX, frame.y);
+  final (cornerX, cornerY) = onCard(frame.right, frame.bottom);
+  final tapes = [
+    TapeStrip(centerX: topX, centerY: topY, length: 36, width: 10, rotationDeg: rot + 2),
+    TapeStrip(centerX: cornerX - 3, centerY: cornerY - 3, length: 26, width: 8, rotationDeg: -50, striped: true),
   ];
+  final stickers = [
+    if (entry.weather != null)
+      Sticker(
+        kind: StickerKind.weather,
+        weather: entry.weather,
+        centerX: canvas.widthMm - canvas.safeMm - 11,
+        centerY: canvas.safeMm + 13,
+        sizeMm: 16,
+        rotationDeg: 8,
+      ),
+    Sticker(kind: StickerKind.paw, centerX: canvas.safeMm + 13, centerY: canvas.heightMm - 40, sizeMm: 13, rotationDeg: -12),
+    Sticker(kind: StickerKind.star, centerX: canvas.safeMm + 28, centerY: canvas.heightMm - 26, sizeMm: 10, rotationDeg: 10),
+  ];
+  const r = PolaroidMetrics.stampRadius;
+  final stampCx = canvas.widthMm - canvas.safeMm - 24;
+  final stampCy = canvas.heightMm - canvas.safeMm - 24;
   return PolaroidPage(
     pageNumber: 1,
     diaryId: entry.id,
-    cards: cards,
-    stampRect: stampRect,
+    frame: frame,
+    rotationDeg: rot,
+    photo: buildPhotoSlot(entry.photos.first, photoRect, minDpi: minPhotoDpi),
+    captionRect: wrapped.lines.isEmpty ? null : captionRect,
+    captionLines: wrapped.lines,
+    captionEmMm: PolaroidMetrics.captionEmMm,
+    tapes: tapes,
+    stickers: stickers,
+    stampRect: MmRect(stampCx - r, stampCy - r, r * 2, r * 2),
     stampYear: '${entry.date.year}',
     stampDate: stampDateLabel(entry.date),
-    weatherIcon: weather,
-    paws: paws,
     captionFromActivities: fromActivities,
     captionTruncated: wrapped.truncated,
   );
@@ -295,7 +450,12 @@ class FourCutMetrics {
   static const maxActivities = 3;
 }
 
-String fourCutTitle(String petName) => petName.trim().isEmpty ? '오늘의 하루 네컷' : '${petName.trim()}의 하루 네컷';
+/// "{이름}의 {첫 번째 활동} 네컷" — 활동이 없으면 "하루", 이름이 없으면 "오늘".
+String fourCutTitle(String petName, [List<String> activities = const []]) {
+  final name = petName.trim().isEmpty ? '오늘' : petName.trim();
+  final act = activities.isEmpty || activities.first.trim().isEmpty ? '하루' : activities.first.trim();
+  return '$name의 $act 네컷';
+}
 
 /// 네컷형 — 사진·제목·날짜·글 묶음을 판 세로 가운데에 둔다.
 /// - 4장 이상: 2×2 사진(앞 4장) → 제목 → 정보 줄 → 글 한 줄.
@@ -390,6 +550,18 @@ FourCutPage layoutFourCutPage(
     if (entry.weather != null) bookWeatherLabel(entry.weather!),
     ...entry.activities.take(FourCutMetrics.maxActivities),
   ].join(' · ');
+  final title = fourCutTitle(petName, entry.activities);
+  // 제목 양옆 반짝이 — 제목 폭은 손글씨 폭 추정으로(넉넉하게), 판 안전 영역 안.
+  final titleEm = titleRect.height * 0.8;
+  final half = math.min(handTextEm(title) * titleEm * 0.85 / 2, w / 2 - 14);
+  final cy = titleRect.centerY;
+  final cx = titleRect.centerX;
+  final sparkles = [
+    Sparkle(centerX: cx - half - 9, centerY: cy - 3, sizeMm: 7, butter: true),
+    Sparkle(centerX: cx - half - 4, centerY: cy + 4.5, sizeMm: 4.5, butter: false),
+    Sparkle(centerX: cx + half + 5, centerY: cy - 3.5, sizeMm: 5, butter: false),
+    Sparkle(centerX: cx + half + 10, centerY: cy + 3, sizeMm: 7, butter: true),
+  ];
 
   return FourCutPage(
     pageNumber: 1,
@@ -398,12 +570,13 @@ FourCutPage layoutFourCutPage(
     dateCard: dateCard,
     textCard: textCard,
     titleRect: titleRect,
-    title: fourCutTitle(petName),
+    title: title,
     infoRect: infoRect,
     infoText: info,
     lineRect: lineRect,
     line: line,
     lineEmMm: FourCutMetrics.lineEmMm,
     truncated: truncated,
+    sparkles: sparkles,
   );
 }

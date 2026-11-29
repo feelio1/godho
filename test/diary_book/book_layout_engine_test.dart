@@ -266,6 +266,8 @@ void main() {
           // 일기 한 장 양식 쪽(6차)은 책에 들어가지 않는다.
           case PolaroidPage():
           case FourCutPage():
+          case NotebookSheetPage():
+          case NotebookSheetContinuationPage():
             fail('책에 양식 쪽이 들어갔다');
         }
       }

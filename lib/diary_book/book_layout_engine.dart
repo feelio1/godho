@@ -70,6 +70,9 @@ BookLayoutResult layoutBook(BookInput input, {BookSpec spec = BookSpec.a5}) {
 /// 3:4 판([canvas]) 가운데에 앉힌다(6차 M-1). 표지·메모·"함께한 날들" 쪽은
 /// 없고, 쪽 번호는 렌더러에서 그리지 않는다(`renderBookPdf(pageNumbers: false)`).
 ///
+/// [notebookLayout]이 [NotebookLayout.sheet]이면 공책형도 공유·화면 전용 3:4 장으로
+/// 배치한다(원고지 8칸, 6차-2 P-1 — 책 쪽 배치는 그대로).
+///
 /// 폴라로이드형·네컷형은 처음부터 [canvas] 판 좌표로 한 장만 배치한다. 사진
 /// 수가 모자라 그 양식을 쓸 수 없으면([diaryPageTemplateAvailable]) 공책형으로
 /// 배치한다. [petName]은 네컷형 제목("{이름}의 하루 네컷")에 쓴다.
@@ -79,6 +82,7 @@ List<BookPage> layoutSingleDiary(
   DiaryPageTemplate template = DiaryPageTemplate.notebook,
   DiaryPageCanvas canvas = kDiaryPageCanvas,
   String petName = '',
+  NotebookLayout notebookLayout = NotebookLayout.book,
 }) {
   final effective = diaryPageTemplateAvailable(template, entry.photos.length) ? template : DiaryPageTemplate.notebook;
   switch (effective) {
@@ -86,6 +90,8 @@ List<BookPage> layoutSingleDiary(
       return [layoutPolaroidPage(entry, canvas: canvas, minPhotoDpi: spec.minPhotoDpi)];
     case DiaryPageTemplate.fourCut:
       return [layoutFourCutPage(entry, canvas: canvas, petName: petName, minPhotoDpi: spec.minPhotoDpi)];
+    case DiaryPageTemplate.notebook when notebookLayout == NotebookLayout.sheet:
+      return layoutNotebookSheet(entry, canvas: canvas, minPhotoDpi: spec.minPhotoDpi);
     case DiaryPageTemplate.notebook:
       final pages = <BookPage>[];
       _addDiaryPages(spec, entry, pages);

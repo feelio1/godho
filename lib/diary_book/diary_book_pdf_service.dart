@@ -151,7 +151,8 @@ List<String> bookLayoutPhotoIds(List<BookPage> pages) => <String>{
         ...switch (page) {
           CoverPage(:final photo) => [if (photo != null) photo.photo.id],
           DiaryEntryPage(:final photos) => [for (final p in photos) p.photo.id],
-          PolaroidPage(:final cards) => [for (final c in cards.reversed) c.photo.photo.id],
+          PolaroidPage(:final photo) => [photo.photo.id],
+          NotebookSheetPage(:final photos) => [for (final p in photos) p.photo.id],
           FourCutPage(:final photos) => [for (final p in photos) p.photo.id],
           _ => const <String>[],
         },

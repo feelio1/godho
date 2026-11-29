@@ -93,7 +93,15 @@ class DiaryPageImageService {
     final cached = _collect(dir, '$prefix${key}_');
     if (cached.isNotEmpty) return cached;
 
-    final pages = layoutSingleDiary(entry, spec: spec, template: template, canvas: canvas, petName: petName);
+    // 공책형도 공유·화면 전용 3:4 장(원고지 8칸, 6차-2 P-1)으로 — 책 쪽 배치와 따로.
+    final pages = layoutSingleDiary(
+      entry,
+      spec: spec,
+      template: template,
+      canvas: canvas,
+      petName: petName,
+      notebookLayout: NotebookLayout.sheet,
+    );
     final photoPaths = await resolvePhotos(bookLayoutPhotoIds(pages));
     final pdfPath = '${dir.path}/$prefix$key.pdf';
     await render(DiaryBookRenderJob(
@@ -175,7 +183,12 @@ final diaryPageImagesProvider = FutureProvider.autoDispose.family<
   final files = await ref
       .watch(diaryPageImageServiceProvider)
       .generate(built.entry, share: args.share, template: args.template, petName: args.petName);
-  final truncated = layoutSingleDiary(built.entry, template: args.template, petName: args.petName)
+  final truncated = layoutSingleDiary(
+    built.entry,
+    template: args.template,
+    petName: args.petName,
+    notebookLayout: NotebookLayout.sheet,
+  )
       .any((p) => p.textTruncated);
   return DiaryPageImages(files: files, missingPhotoCount: built.missingPhotoCount, textTruncated: truncated);
 });

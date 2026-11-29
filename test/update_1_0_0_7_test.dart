@@ -213,7 +213,7 @@ void main() {
     });
   });
 
-  group('M-2 폴라로이드형', () {
+  group('M-2·P-2 사진카드형(코드 이름 polaroid)', () {
     PolaroidPage polaroid(BookDiaryEntry e) =>
         layoutSingleDiary(e, template: DiaryPageTemplate.polaroid).single as PolaroidPage;
 
@@ -222,102 +222,80 @@ void main() {
       expect(pages.first, isA<DiaryEntryPage>());
     });
 
-    test('사진 1장: 한 장, 테이프·캡션은 앞 장에', () {
-      final page = polaroid(_entry(photos: 1));
-      expect(page.cards, hasLength(1));
-      expect(page.front.photo.photo.id, 'p0');
-      expect(page.front.tape, isNotNull);
-      expect(page.front.captionLines, isNotEmpty);
-      expect(page.front.rotationDeg, inInclusiveRange(-5, -3));
-    });
-
-    test('사진 2장 이상: 첫 장이 위, 둘째 장이 뒤에 다른 각도로(최대 2장만)', () {
-      for (final n in [2, 3, 5]) {
+    test('사진은 1장만(첫 사진) — 뒤에 겹치는 둘째 장 없음', () {
+      for (final n in [1, 2, 5]) {
         final page = polaroid(_entry(photos: n));
-        expect(page.cards, hasLength(2), reason: '$n장');
-        expect(page.cards.last.photo.photo.id, 'p0', reason: '앞 장 = 첫 사진');
-        expect(page.cards.first.photo.photo.id, 'p1', reason: '뒤 장 = 둘째 사진');
-        expect(page.cards.first.rotationDeg, isNot(page.cards.last.rotationDeg));
-        expect(page.cards.first.tape, isNull);
-        expect(page.cards.first.captionLines, isEmpty);
+        expect(page.photo.photo.id, 'p0', reason: '$n장');
       }
     });
 
-    test('사진 칸: 가로 사진은 정사각형, 세로 사진은 4:5까지, 크기를 모르면 정사각형·자르지 않음', () {
-      final landscape = polaroid(_entry(photos: 1)).front.photo;
-      expect(landscape.rect.height / landscape.rect.width, closeTo(1.0, 1e-9));
-      final portrait = polaroid(_entry(photos: 1, photoW: 3024, photoH: 4032)).front.photo;
-      expect(portrait.rect.height / portrait.rect.width, closeTo(1.25, 1e-9));
-      final unknown = polaroid(_entry(photos: 1, photoW: 0, photoH: 0)).front.photo;
-      expect(unknown.rect.height / unknown.rect.width, closeTo(1.0, 1e-9));
-      expect(unknown.crop.width, 1);
-      expect(unknown.crop.height, 1);
-      // 가운데 기준 cover 크롭(현행 coverCrop) — 4:3 가로 사진을 정사각형으로.
-      expect(landscape.crop.left, closeTo((1 - 0.75) / 2, 1e-9));
+    test('즉석사진 비율: 틀 54:86, 사진 칸 46:62(세로 약 3:4), 위·양옆 여백 같고 아래가 넓다, -3도', () {
+      final page = polaroid(_entry(photos: 1, photoW: 3024, photoH: 4032));
+      final f = page.frame;
+      final p = page.photo.rect;
+      expect(f.height / f.width, closeTo(86 / 54, 1e-9));
+      expect(p.height / p.width, closeTo(62 / 46, 1e-9));
+      expect(p.width / f.width, closeTo(46 / 54, 1e-9));
+      final side = p.x - f.x;
+      expect(f.right - p.right, closeTo(side, 1e-9));
+      expect(p.y - f.y, closeTo(side, 1e-9));
+      expect(f.bottom - p.bottom, greaterThan(side * 3));
+      expect(page.rotationDeg, -3);
+      // 가운데 기준 cover 크롭 — 3:4 세로 사진은 거의 그대로, 크기를 모르면 자르지 않음.
+      expect(page.photo.crop.width, closeTo(1, 0.02));
+      final unknown = polaroid(_entry(photos: 1, photoW: 0, photoH: 0)).photo.crop;
+      expect((unknown.width, unknown.height), (1.0, 1.0));
     });
 
-    test('캡션: 2줄을 넘으면 거기서 끊고 "…", 짧으면 그대로', () {
-      final long = polaroid(_entry(photos: 1, text: '바스락 소리가 좋아서 계속 뛰었다. ' * 10));
-      expect(long.front.captionLines, hasLength(2));
-      expect(long.front.captionLines.last, endsWith('…'));
+    test('캡션은 아래 여백 마커 손글씨 1줄 — 넘치면 "…", 글이 비면 활동 라벨, 그것도 없으면 비움', () {
+      final long = polaroid(_entry(photos: 1, text: '바스락 소리가 좋아서 계속 뛰었다. ' * 4));
+      expect(long.captionLines, hasLength(1));
+      expect(long.captionLines.single, endsWith('…'));
       expect(long.textTruncated, isTrue);
       final short = polaroid(_entry(photos: 1, text: '낙엽 밟기'));
-      expect(short.front.captionLines, ['낙엽 밟기']);
+      expect(short.captionLines, ['낙엽 밟기']);
       expect(short.textTruncated, isFalse);
-    });
-
-    test('글이 비면 "오늘 한 일" 라벨, 그것도 없으면 캡션 없음', () {
-      final acts = polaroid(_entry(photos: 1, text: '  '));
-      expect(acts.front.captionLines, ['산책 · 간식']);
+      final acts = polaroid(_entry(photos: 1, text: ''));
+      expect(acts.captionLines, ['산책 · 간식']);
       expect(acts.captionFromActivities, isTrue);
       final none = polaroid(_entry(photos: 1, text: '', activities: const []));
-      expect(none.front.captionLines, isEmpty);
-      expect(none.front.captionRect, isNull);
+      expect(none.captionRect, isNull);
+      expect(none.captionLines, isEmpty);
     });
 
-    test('장식(테이프·도장·날씨·발자국)은 사진·캡션을 가리지 않고, 전부 판 안전 영역 안', () {
+    test('장식: 위 버터 테이프·오른쪽 아래 줄무늬 테이프, 스티커(날씨·발자국·별), 고무도장 "2026 / 11.29"', () {
+      final page = polaroid(_entry(photos: 1));
+      expect(page.tapes.map((t) => t.striped), [false, true]);
+      expect(page.stickers.map((s) => s.kind), [StickerKind.weather, StickerKind.paw, StickerKind.star]);
+      expect(page.stickers.first.weather, BookWeather.sunny);
+      expect(page.stampYear, '2026');
+      expect(page.stampDate, '11.29');
+      final noWeather = polaroid(_entry(photos: 1, weather: null));
+      expect(noWeather.stickers.map((s) => s.kind), [StickerKind.paw, StickerKind.star]);
+    });
+
+    test('스티커·도장은 사진·캡션을 가리지 않고 판 안전 영역·하단 표시 띠 안쪽(테이프만 모서리를 덮어도 됨)', () {
       const c = kDiaryPageCanvas;
-      for (final e in [
-        _entry(photos: 1),
-        _entry(photos: 2, photoW: 3024, photoH: 4032),
-        _entry(photos: 1, photoW: 3024, photoH: 4032, text: '가나다 ' * 30),
-      ]) {
+      for (final e in [_entry(photos: 1), _entry(photos: 1, photoW: 3024, photoH: 4032, text: '가나다 ' * 30)]) {
         final page = polaroid(e);
-        final decorations = <MmRect>[
-          page.stampRect,
-          if (page.weatherIcon != null)
-            MmRect(
-              page.weatherIcon!.centerX - page.weatherIcon!.sizeMm / 2,
-              page.weatherIcon!.centerY - page.weatherIcon!.sizeMm / 2,
-              page.weatherIcon!.sizeMm,
-              page.weatherIcon!.sizeMm,
-            ),
-          for (final p in page.paws) MmRect(p.centerX - p.sizeMm / 2, p.centerY - p.sizeMm / 2, p.sizeMm, p.sizeMm),
+        final f = page.frame;
+        final covered = [
+          rotatedBounds(page.photo.rect, page.rotationDeg, f.centerX, f.centerY),
+          if (page.captionRect != null) rotatedBounds(page.captionRect!, page.rotationDeg, f.centerX, f.centerY),
         ];
-        for (final card in page.cards) {
-          final f = card.frame;
-          final covered = [
-            rotatedBounds(card.photo.rect, card.rotationDeg, f.centerX, f.centerY),
-            if (card.captionRect != null) rotatedBounds(card.captionRect!, card.rotationDeg, f.centerX, f.centerY),
-          ];
-          for (final d in decorations) {
-            for (final r in covered) {
-              expect(rectsOverlap(d, r), isFalse, reason: '$d vs $r');
-            }
-          }
-          // 테이프는 틀 위 여백 안까지만(사진 위로 내려오지 않는다).
-          if (card.tape != null) expect(card.tape!.bottom, lessThanOrEqualTo(card.photo.rect.y));
-          final bounds = rotatedBounds(f, card.rotationDeg, f.centerX, f.centerY);
-          expect(bounds.x, greaterThanOrEqualTo(c.safeMm));
-          expect(bounds.y, greaterThanOrEqualTo(c.safeMm));
-          expect(bounds.right, lessThanOrEqualTo(c.widthMm - c.safeMm));
-          expect(bounds.bottom, lessThanOrEqualTo(c.heightMm - c.safeMm));
-        }
+        final decorations = [for (final s in page.stickers) s.bounds, page.stampRect];
         for (final d in decorations) {
-          expect(d.bottom, lessThanOrEqualTo(c.heightMm - c.safeMm - 5), reason: '하단 표시 띠보다 위');
+          for (final r in covered) {
+            expect(rectsOverlap(d, r), isFalse, reason: '$d vs $r');
+          }
+          expect(d.x, greaterThanOrEqualTo(c.safeMm));
+          expect(d.y, greaterThanOrEqualTo(c.safeMm));
+          expect(d.right, lessThanOrEqualTo(c.widthMm - c.safeMm));
+          expect(d.bottom, lessThanOrEqualTo(c.heightMm - c.safeMm - 5));
         }
-        expect(page.stampYear, '2026');
-        expect(page.stampDate, '11.29');
+        final card = rotatedBounds(f, page.rotationDeg, f.centerX, f.centerY);
+        expect(card.y, greaterThanOrEqualTo(c.safeMm));
+        expect(card.bottom, lessThanOrEqualTo(c.heightMm - c.safeMm - 5));
       }
     });
 
@@ -398,9 +376,9 @@ void main() {
       expect(two.textCard!.rect.y, greaterThan(two.infoRect.bottom));
     });
 
-    test('제목·정보 줄·글 한 줄: "{이름}의 하루 네컷", "2026.11.29 · 맑음 · 산책 · 간식", 1줄 넘치면 "…"', () {
+    test('제목·정보 줄·글 한 줄: "{이름}의 {첫 활동} 네컷", "2026.11.29 · 맑음 · 산책 · 간식", 1줄 넘치면 "…"', () {
       final page = fourCut(_entry(photos: 4, text: '목욕하고 드라이기 바람에 깜짝 놀랐다. ' * 4));
-      expect(page.title, '구름이의 하루 네컷');
+      expect(page.title, '구름이의 산책 네컷');
       expect(page.infoText, '2026.11.29 · 맑음 · 산책 · 간식');
       expect(page.line, endsWith('…'));
       expect(page.textTruncated, isTrue);
@@ -410,7 +388,8 @@ void main() {
       final empty = fourCut(_entry(photos: 4, text: ''));
       expect(empty.line, isNull);
       expect(empty.lineRect, isNull);
-      expect(fourCut(_entry(photos: 2), petName: '').title, '오늘의 하루 네컷');
+      expect(fourCut(_entry(photos: 2), petName: '').title, '오늘의 산책 네컷');
+      expect(fourCut(_entry(photos: 2, activities: const [])).title, '구름이의 하루 네컷');
     });
 
     test('모든 칸·글은 판 안전 영역 안, 하단 표시 띠보다 위', () {
@@ -573,7 +552,7 @@ void main() {
       });
     }
 
-    test('양식 장식 색에 빨강·주황 계열이 없다', () {
+    test('양식 장식·글씨 색에 빨강·주황·분홍 계열이 없다', () {
       (double, double) hueSat(PdfColor c) {
         final r = c.red, g = c.green, b = c.blue;
         final max = [r, g, b].reduce((a, b) => a > b ? a : b);
@@ -594,7 +573,8 @@ void main() {
       for (final c in BookPalette.templateColors) {
         final (h, sat) = hueSat(c);
         final redOrange = (h <= 40 || h >= 340) && sat >= 0.3;
-        expect(redOrange, isFalse, reason: '#${c.toHex()} hue $h sat $sat');
+        final pink = h >= 290 && h < 340 && sat >= 0.2;
+        expect(redOrange || pink, isFalse, reason: '#${c.toHex()} hue $h sat $sat');
       }
     });
 
@@ -616,6 +596,134 @@ void main() {
       for (final path in ['assets/diary/sample_page.png', 'assets/diary/2.0x/sample_page.png']) {
         final image = img.decodePng(File(path).readAsBytesSync())!;
         expect(image.width / image.height, closeTo(3 / 4, 0.01), reason: path);
+      }
+    });
+  });
+
+  group('6차-2 P-0 손글씨 흔들림', () {
+    test('같은 입력 → 같은 흔들림(씨앗 = 일기 id + 글자 순번), 범위 안', () {
+      final seed = stableTextSeed('d1/grid');
+      expect(stableTextSeed('d1/grid'), seed);
+      expect(stableTextSeed('d2/grid'), isNot(seed));
+      final distinct = <HandJitter>{};
+      for (var i = 0; i < 200; i++) {
+        final j = handJitter(seed, i);
+        expect(handJitter(seed, i), j);
+        expect(j.dxMm.abs(), lessThanOrEqualTo(0.8));
+        expect(j.dyMm.abs(), lessThanOrEqualTo(0.8));
+        expect(j.rotationDeg.abs(), lessThanOrEqualTo(4));
+        expect((j.scale - 1).abs(), lessThanOrEqualTo(0.07 + 1e-12));
+        distinct.add(j);
+      }
+      expect(distinct.length, greaterThan(190), reason: '글자마다 조금씩 다르게');
+    });
+
+    test('같은 일기 → 같은 그림(공유 PDF 두 번 그려도 같은 바이트)', () async {
+      Future<Uint8List> render() => renderBookPdf(
+        BookLayout(layoutSingleDiary(_entry(photos: 1), notebookLayout: NotebookLayout.sheet)),
+        spec: BookSpec.a5,
+        fonts: _fonts(),
+        loadPhoto: (_) => null,
+        pageNumbers: false,
+        shareFooter: kShareFooterText,
+        canvas: kDiaryPageCanvas,
+      );
+      final a = await render();
+      final b = await render();
+      String strip(Uint8List pdf) => String.fromCharCodes(pdf).replaceAll(RegExp(r'/ID\s*\[[^\]]*\]'), '');
+      expect(strip(a), strip(b));
+    });
+
+    test('그림자는 투명도 20% 이하, 테이프는 반투명', () {
+      expect(kTemplateShadowOpacity, lessThanOrEqualTo(0.2));
+      expect(kTapeOpacity, lessThan(1));
+    });
+  });
+
+  group('6차-2 P-1 공책형(공유·화면용)', () {
+    List<BookPage> sheet(BookDiaryEntry e) => layoutSingleDiary(e, notebookLayout: NotebookLayout.sheet);
+
+    test('원고지 8칸: 칸 = 내용 폭 ÷ 8, 줄 수는 남는 높이에 맞춰(사진 있으면 5줄 = 40자, 없으면 9줄)', () {
+      final withPhoto = sheet(_entry(photos: 1)).first as NotebookSheetPage;
+      const w = 168 - NotebookSheetMetrics.margin * 2;
+      expect(withPhoto.grid.columns, 8);
+      expect(withPhoto.grid.cellMm, closeTo(w / 8, 1e-9));
+      expect(withPhoto.grid.rows, 5);
+      final noPhoto = sheet(_entry()).first as NotebookSheetPage;
+      expect(noPhoto.pictureBox, isNull);
+      expect(noPhoto.grid.rows, 9);
+      for (final page in [withPhoto, noPhoto]) {
+        expect(page.grid.rect.bottom, lessThanOrEqualTo(kDiaryPageCanvas.heightMm - kDiaryPageCanvas.safeMm - 5));
+      }
+    });
+
+    test('넘치면 "(이어서)" 장 — 원고지만, 8칸', () {
+      final pages = sheet(_entry(photos: 1, text: '가' * 120));
+      expect(pages.first, isA<NotebookSheetPage>());
+      expect(pages.skip(1), everyElement(isA<NotebookSheetContinuationPage>()));
+      final cont = pages[1] as NotebookSheetContinuationPage;
+      expect(cont.grid.columns, 8);
+      final total = [
+        for (final p in pages) ...switch (p) {
+          NotebookSheetPage(:final grid) || NotebookSheetContinuationPage(:final grid) =>
+            grid.cells.expand((r) => r).where((c) => c.isNotEmpty),
+          _ => const <String>[],
+        },
+      ];
+      expect(total.join(), '가' * 120, reason: '한 칸 한 글자, 빠짐없이');
+    });
+
+    test('날짜: 인쇄체 "년·월·일·요일" 사이 손글씨 숫자·요일 글자', () {
+      final page = sheet(_entry()).first as NotebookSheetPage;
+      expect(page.dateParts.map((p) => p.text).join(), '2026년11월29일일요일');
+      expect([for (final p in page.dateParts) if (p.handwritten) p.text], ['2026', '11', '29', '일']);
+      expect(page.weatherMark, isNotNull, reason: '고른 날씨에 손으로 그린 동그라미');
+      expect(page.weatherIcons, hasLength(5));
+    });
+
+    test('사진 1장: 흰 테두리 인화 사진 +1.2°, 위 두 모서리 테이프 / 2장 이상: 칸 나눔(기울기·테이프 없음)', () {
+      final one = sheet(_entry(photos: 1)).first as NotebookSheetPage;
+      expect(one.printRect, isNotNull);
+      expect(one.printRotationDeg, 1.2);
+      expect(one.tapes, hasLength(2));
+      expect(one.tapes.every((t) => !t.striped), isTrue);
+      expect(one.photos.single.rect.x, greaterThan(one.printRect!.x), reason: '흰 테두리 안쪽');
+      final three = sheet(_entry(photos: 3)).first as NotebookSheetPage;
+      expect(three.printRect, isNull);
+      expect(three.tapes, isEmpty);
+      expect(three.photos, hasLength(3));
+    });
+
+    test('책 PDF 배치는 그대로(12칸, 책 쪽 종류만)', () {
+      final layout = (layoutBook(
+        BookInput(
+          petName: '구름이',
+          title: '',
+          periodStart: DateTime(2026, 11, 1),
+          periodEnd: DateTime(2026, 11, 30),
+          entries: [_entry(photos: 1), _entry(photos: 3)],
+        ),
+      ) as BookLayoutOk).layout;
+      expect(layout.pages.whereType<NotebookSheetPage>(), isEmpty);
+      for (final page in layout.pages.whereType<DiaryEntryPage>()) {
+        expect(page.grid.columns, 12);
+      }
+      // 기본값(책 경로)은 지금과 같다.
+      expect(layoutSingleDiary(_entry(photos: 1)).first, isA<DiaryEntryPage>());
+    });
+  });
+
+  group('6차-2 P-3 네컷형 반짝이', () {
+    test('제목 양옆 반짝이 4개(버터·흰색), 판 안전 영역 안', () {
+      final page = layoutSingleDiary(_entry(photos: 4), template: DiaryPageTemplate.fourCut, petName: '구름이').single
+          as FourCutPage;
+      expect(page.sparkles, hasLength(4));
+      expect(page.sparkles.where((s) => s.butter), hasLength(2));
+      for (final sp in page.sparkles) {
+        final left = sp.centerX < page.titleRect.centerX;
+        expect(left || sp.centerX > page.titleRect.centerX, isTrue);
+        expect(sp.centerX - sp.sizeMm / 2, greaterThanOrEqualTo(kDiaryPageCanvas.safeMm));
+        expect(sp.centerX + sp.sizeMm / 2, lessThanOrEqualTo(kDiaryPageCanvas.widthMm - kDiaryPageCanvas.safeMm));
       }
     });
   });

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'book_input.dart';
 
 /// 레이아웃 결과 — 모든 좌표·크기는 mm, 원점은 완성 크기 기준 왼쪽 위다.
@@ -301,87 +303,228 @@ const String kBookFooterText = '펫클로 만든 그림일기';
 
 // ── 일기 한 장 양식(6차 업데이트) — 3:4 판 좌표(mm) ─────────────────────────
 
-/// 폴라로이드 한 장. 좌표는 기울이기 전 값이고, 렌더러가 틀 가운데를 중심으로
-/// [rotationDeg]만큼(시계 방향 +) 통째로 돌려 그린다.
-class PolaroidCard {
-  final MmRect frame;
-  final double rotationDeg;
-  final PhotoSlot photo;
+/// 날짜 한 조각 — 인쇄체("년·월·일·요일") 또는 손글씨(숫자·요일 글자).
+class DatePart {
+  final String text;
+  final bool handwritten;
 
-  /// 틀 위쪽 마스킹테이프(앞 장만) — 틀 위 가장자리에 걸치고, 틀 위 여백 안까지만
-  /// 내려와 사진을 가리지 않는다.
-  final MmRect? tape;
+  const DatePart(this.text, {required this.handwritten});
 
-  /// 틀 아래 여백의 캡션 자리(앞 장만, 캡션이 없으면 null).
-  final MmRect? captionRect;
-  final List<String> captionLines;
+  @override
+  bool operator ==(Object other) => other is DatePart && other.text == text && other.handwritten == handwritten;
 
-  /// 캡션 손글씨 크기(em, mm).
-  final double captionEmMm;
+  @override
+  int get hashCode => Object.hash(text, handwritten);
 
-  const PolaroidCard({
-    required this.frame,
-    required this.rotationDeg,
-    required this.photo,
-    this.tape,
-    this.captionRect,
-    this.captionLines = const [],
-    this.captionEmMm = 0,
-  });
+  @override
+  String toString() => handwritten ? '<$text>' : text;
 }
 
-/// 작은 발자국 하나(장식).
-class PawPrint {
+/// 마스킹테이프 한 조각 — 가운데·길이·폭·기울기(시계 방향 +). [striped]면 연파랑
+/// 줄무늬 테이프, 아니면 버터색(찢은 끝, 반투명).
+class TapeStrip {
+  final double centerX;
+  final double centerY;
+  final double length;
+  final double width;
+  final double rotationDeg;
+  final bool striped;
+
+  const TapeStrip({
+    required this.centerX,
+    required this.centerY,
+    required this.length,
+    required this.width,
+    required this.rotationDeg,
+    this.striped = false,
+  });
+
+  /// 테이프를 감싸는 사각형(기울기 반영).
+  MmRect get bounds {
+    final r = MmRect(centerX - length / 2, centerY - width / 2, length, width);
+    return _rotatedBounds(r, rotationDeg, centerX, centerY);
+  }
+}
+
+MmRect _rotatedBounds(MmRect rect, double deg, double cx, double cy) {
+  final a = deg * math.pi / 180;
+  final c = math.cos(a);
+  final s = math.sin(a);
+  var minX = double.infinity, minY = double.infinity, maxX = -double.infinity, maxY = -double.infinity;
+  for (final (x, y) in [(rect.x, rect.y), (rect.right, rect.y), (rect.x, rect.bottom), (rect.right, rect.bottom)]) {
+    final rx = cx + (x - cx) * c - (y - cy) * s;
+    final ry = cy + (x - cx) * s + (y - cy) * c;
+    if (rx < minX) minX = rx;
+    if (ry < minY) minY = ry;
+    if (rx > maxX) maxX = rx;
+    if (ry > maxY) maxY = ry;
+  }
+  return MmRect(minX, minY, maxX - minX, maxY - minY);
+}
+
+/// 흰 테두리 스티커 종류(사진카드형).
+enum StickerKind { weather, paw, star }
+
+/// 흰 테두리 스티커 하나 — [weather]는 [kind]가 날씨일 때만.
+class Sticker {
+  final StickerKind kind;
+  final BookWeather? weather;
   final double centerX;
   final double centerY;
   final double sizeMm;
   final double rotationDeg;
 
-  const PawPrint({required this.centerX, required this.centerY, required this.sizeMm, required this.rotationDeg});
+  const Sticker({
+    required this.kind,
+    this.weather,
+    required this.centerX,
+    required this.centerY,
+    required this.sizeMm,
+    required this.rotationDeg,
+  });
+
+  MmRect get bounds => MmRect(centerX - sizeMm / 2, centerY - sizeMm / 2, sizeMm, sizeMm);
 }
 
-/// 폴라로이드형 — 모래색 종이 위 흰 폴라로이드 틀(사진 2장 이상이면 둘째 장이
-/// 뒤에 겹침), 캡션, 테이프·날짜 도장·발자국·날씨 장식.
+/// 손으로 그린 반짝이(+ 모양 선 4개) 하나 — 네컷형 제목 양옆.
+class Sparkle {
+  final double centerX;
+  final double centerY;
+  final double sizeMm;
+
+  /// true면 버터색, false면 흰색.
+  final bool butter;
+
+  const Sparkle({required this.centerX, required this.centerY, required this.sizeMm, required this.butter});
+}
+
+/// 공책형(공유·화면용, 6차-2 P-1) 첫 장 — 3:4 판 좌표. 책 쪽([DiaryEntryPage])과
+/// 따로 배치한다(원고지 8칸, 각진 머리 칸, 인쇄체 사이 손글씨 날짜).
+class NotebookSheetPage extends BookPage {
+  final String diaryId;
+  final MmRect headerRect;
+  final double headerDividerX;
+
+  /// "2026 년 11 월 29 일 일 요일" — 숫자·요일 글자는 손글씨.
+  final MmRect dateRect;
+  final List<DatePart> dateParts;
+  final MmRect weatherLabelRect;
+  final List<WeatherIconSlot> weatherIcons;
+
+  /// 고른 날씨에 손으로 그린 동그라미(없으면 null).
+  final WeatherMark? weatherMark;
+
+  final MmRect activityLabelRect;
+  final MmRect activityTextRect;
+  final String activityText;
+  final double activityLineStartX;
+  final double activityLineEndX;
+  final double activityLineY;
+
+  /// 사진이 없으면 null(그 자리를 원고지가 쓴다).
+  final MmRect? pictureBox;
+  final List<PhotoSlot> photos;
+
+  /// 사진 1장일 때: 흰 테두리 인화 사진(바깥 사각형)과 기울기, 위 두 모서리 테이프.
+  final MmRect? printRect;
+  final double printRotationDeg;
+  final List<TapeStrip> tapes;
+
+  final ManuscriptGrid grid;
+
+  const NotebookSheetPage({
+    required int pageNumber,
+    required this.diaryId,
+    required this.headerRect,
+    required this.headerDividerX,
+    required this.dateRect,
+    required this.dateParts,
+    required this.weatherLabelRect,
+    required this.weatherIcons,
+    required this.weatherMark,
+    required this.activityLabelRect,
+    required this.activityTextRect,
+    required this.activityText,
+    required this.activityLineStartX,
+    required this.activityLineEndX,
+    required this.activityLineY,
+    required this.pictureBox,
+    required this.photos,
+    required this.printRect,
+    required this.printRotationDeg,
+    required this.tapes,
+    required this.grid,
+  }) : super(pageNumber);
+
+  @override
+  bool get hasLowResolutionPhoto => photos.any((p) => p.lowResolution);
+}
+
+/// 공책형(공유·화면용) 원고지가 넘친 다음 장 — 머리 칸은 날짜와 "(이어서)"만, 원고지 8칸.
+class NotebookSheetContinuationPage extends BookPage {
+  final String diaryId;
+  final String dateLabel;
+  final MmRect headerRect;
+  final ManuscriptGrid grid;
+
+  const NotebookSheetContinuationPage({
+    required int pageNumber,
+    required this.diaryId,
+    required this.dateLabel,
+    required this.headerRect,
+    required this.grid,
+  }) : super(pageNumber);
+}
+
+/// 사진카드형(코드 이름 polaroid, 6차-2 P-2) — 크림 모눈종이 위 즉석사진 카드 한 장
+/// (첫 사진만), 아래 여백 마커 손글씨 한 줄, 테이프·스티커·고무도장.
 class PolaroidPage extends BookPage {
   final String diaryId;
 
-  /// 그리는 순서(뒤 → 앞) — 마지막이 앞 장(테이프·캡션이 있는 장).
-  final List<PolaroidCard> cards;
+  /// 카드(틀)와 기울기(틀 가운데 기준, 시계 방향 +).
+  final MmRect frame;
+  final double rotationDeg;
+  final PhotoSlot photo;
 
-  /// 날짜 도장(원)의 외접 사각형과 글자("2026" / "11.29").
+  /// 아래 여백의 캡션 자리(캡션이 없으면 null)와 한 줄 글.
+  final MmRect? captionRect;
+  final List<String> captionLines;
+  final double captionEmMm;
+
+  final List<TapeStrip> tapes;
+  final List<Sticker> stickers;
+
+  /// 고무도장(이중 원)의 외접 사각형과 글자("2026" / "11.29").
   final MmRect stampRect;
   final String stampYear;
   final String stampDate;
 
-  /// 도장 옆 날씨 아이콘 하나(날씨를 안 골랐으면 null).
-  final WeatherIconSlot? weatherIcon;
-  final List<PawPrint> paws;
-
-  /// 글이 비어 활동 라벨을 캡션으로 썼는가.
   final bool captionFromActivities;
-
   final bool captionTruncated;
 
   const PolaroidPage({
     required int pageNumber,
     required this.diaryId,
-    required this.cards,
+    required this.frame,
+    required this.rotationDeg,
+    required this.photo,
+    required this.captionRect,
+    required this.captionLines,
+    required this.captionEmMm,
+    required this.tapes,
+    required this.stickers,
     required this.stampRect,
     required this.stampYear,
     required this.stampDate,
-    required this.weatherIcon,
-    required this.paws,
     required this.captionFromActivities,
     required this.captionTruncated,
   }) : super(pageNumber);
-
-  PolaroidCard get front => cards.last;
 
   @override
   bool get textTruncated => captionTruncated;
 
   @override
-  bool get hasLowResolutionPhoto => cards.any((c) => c.photo.lowResolution);
+  bool get hasLowResolutionPhoto => photo.lowResolution;
 }
 
 class BookLayout {
@@ -466,6 +609,9 @@ class FourCutPage extends BookPage {
 
   final bool truncated;
 
+  /// 제목 양옆 반짝이.
+  final List<Sparkle> sparkles;
+
   const FourCutPage({
     required int pageNumber,
     required this.diaryId,
@@ -480,6 +626,7 @@ class FourCutPage extends BookPage {
     required this.line,
     required this.lineEmMm,
     required this.truncated,
+    this.sparkles = const [],
   }) : super(pageNumber);
 
   @override
