@@ -1,5 +1,5 @@
 // 빈 일기 화면의 견본 그림일기 장(assets/diary/sample_page.png, 1x·2x)을 만든다
-// (4차 업데이트 K-6, 6차 M-5부터 공책형 3:4판). 앱 실행 중에는 그리지 않고, 이
+// (4차 업데이트 K-6, 6차-2부터 공책형 공유판 — 3:4, 원고지 8칸). 앱 실행 중에는 그리지 않고, 이
 // 스크립트로 만든 PNG를 에셋으로 넣는다 — 실제 엔진(layoutSingleDiary)·렌더러
 // (renderBookPdf)를 그대로 쓰고, PDF → PNG 변환은 poppler의 pdftoppm을 쓴다.
 //
@@ -33,12 +33,13 @@ Future<void> main(List<String> args) async {
         date: DateTime(2026, 11, 14),
         weather: BookWeather.sunny,
         activities: const ['산책', '간식'],
-        text: '오늘은 공원에서 낙엽을 밟았다. 바스락 소리가 좋아서 계속 뛰었다. 집에 와서 간식을 먹고 금방 잠들었다.',
+        text: '낙엽 위를 걸으니 바스락 소리가 났다. 신나서 꼬리를 흔들었다.',
         photos: [for (var i = 0; i < photos; i++) const BookPhoto(id: _mascot, widthPx: 0, heightPx: 0)],
       );
 
   Future<void> render(DiaryPageTemplate template, int photos, List<(int, String)> outputs) async {
-    final pages = layoutSingleDiary(entry(photos), template: template, petName: '구름이');
+    // 앱과 같은 공유·화면용 배치(공책형은 원고지 8칸 장, 6차-2).
+    final pages = layoutSingleDiary(entry(photos), template: template, petName: '구름이', notebookLayout: NotebookLayout.sheet);
     final pdf = await renderBookPdf(
       BookLayout([pages.first]),
       spec: BookSpec.a5,
