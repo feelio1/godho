@@ -32,7 +32,6 @@ import 'package:petcliniccheck/diary_book/providers/diary_book_switch.dart';
 import 'package:petcliniccheck/diary_book/render/book_pdf_renderer.dart';
 import 'package:petcliniccheck/diary_book/screens/diary_book_preview_screen.dart' show BookOrderInterestToggle;
 import 'package:petcliniccheck/diary_book/screens/diary_page_screen.dart';
-import 'package:petcliniccheck/screens/onboarding_screen.dart';
 import 'package:petcliniccheck/diary_book/screens/first_diary_page_sheet.dart';
 import 'package:petcliniccheck/models/pet.dart';
 import 'package:petcliniccheck/providers/effective_pets_provider.dart';
@@ -663,34 +662,7 @@ void main() {
     });
   });
 
-  group('K-8 온보딩 한 줄', () {
-    Future<void> pumpOnboarding(WidgetTester tester, Stream<bool> book) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [diaryBookEnabledProvider.overrideWith((ref) => book)],
-          child: MaterialApp(home: OnboardingScreen(onDone: () {})),
-        ),
-      );
-      await tester.pump();
-      await tester.pump();
-    }
-
-    testWidgets('스위치가 열리면 "우리 아이 일기 · 그림일기", 진료기록은 세 번째 줄 설명에', (tester) async {
-      await pumpOnboarding(tester, Stream.value(true));
-      expect(find.text('우리 아이 일기 · 그림일기'), findsOneWidget);
-      expect(find.text('쓴 일기가 그림일기 공책이 돼요'), findsOneWidget);
-      expect(find.text('진료기록 · 예약 일정을 한곳에서'), findsOneWidget);
-      expect(find.text('우리 아이 일기 · 진료기록'), findsNothing);
-    });
-
-    testWidgets('닫혔거나 아직 모르면(로딩) 지금 문구', (tester) async {
-      for (final book in [Stream.value(false), const Stream<bool>.empty()]) {
-        await pumpOnboarding(tester, book);
-        expect(find.text('우리 아이 일기 · 진료기록'), findsOneWidget);
-        expect(find.text('로그인하면 계정에 저장돼요'), findsOneWidget);
-        expect(find.text('다니는 병원 일정을 한곳에서'), findsOneWidget);
-        expect(find.textContaining('그림일기'), findsNothing);
-      }
-    });
-  });
+  // K-8(온보딩 두 번째 줄의 그림일기 문구)은 7차 S-1에서 "할 수 있는 것 3줄"을
+  // 통째로 뺐다 — 스위치에 따른 그림일기 문구는 시작 고르기 카드가 맡는다
+  // (test/update_1_0_0_9_test.dart).
 }
