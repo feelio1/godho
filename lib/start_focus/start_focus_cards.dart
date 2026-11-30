@@ -6,6 +6,7 @@ import '../diary_book/providers/diary_book_switch.dart';
 import '../shop/providers/shop_providers.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
+import '../utils/keep_words.dart';
 
 /// 시작 고르기 카드 문구(7차 S-2) — 혜택·이벤트·"무료"·압박 문구 없음.
 ({String title, String subtitle}) startFocusCardText(StartFocus focus, {required bool diaryBookOpen}) => switch (focus) {
@@ -116,10 +117,10 @@ class StartFocusCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(text.title, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: fg)),
+                      Text(keepWords(text.title), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: fg)),
                       const SizedBox(height: 4),
                       Text(
-                        text.subtitle,
+                        keepWords(text.subtitle),
                         style: TextStyle(
                           fontSize: 14,
                           height: 1.4,

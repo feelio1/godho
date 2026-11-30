@@ -7,6 +7,7 @@ import '../config/feature_flags.dart';
 import '../diary/screens/on_this_day_diary_card.dart';
 import '../diary/screens/today_diary_row.dart';
 import '../models/region_filter.dart';
+import '../data/start_focus_prefs.dart';
 import '../providers/auth_provider.dart';
 import '../providers/bundle_provider.dart';
 import '../providers/effective_pets_provider.dart';
@@ -14,6 +15,8 @@ import '../providers/location_provider.dart';
 import '../providers/nav_provider.dart';
 import '../providers/region_auto_detect.dart';
 import '../providers/region_provider.dart';
+import '../providers/start_focus_provider.dart';
+import '../shop/providers/shop_providers.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import '../theme/app_text_styles.dart';
@@ -27,6 +30,8 @@ import '../widgets/mascot_image.dart';
 import '../widgets/our_pet_card.dart';
 import '../widgets/region_indicator.dart';
 import 'account_ui.dart';
+import 'home/diary_home.dart';
+import 'home/shop_home.dart';
 import 'fee_overview_screen.dart';
 import 'login_screen.dart';
 import 'region_select_screen.dart';
@@ -35,35 +40,72 @@ import 'search_result_screen.dart';
 
 /// Only ever mounted once [MainShell] has confirmed the bundle is loaded.
 ///
-/// "방향 개편" 지시서 B — 포지셔닝("병원 확인에서 시작하는 우리 아이
-/// 관리 앱")에 맞춰 순서를 다시 짰다: 브랜드 헤더 → 장구름 인사 →
-/// (로그인+반려동물) 우리 아이 영역 → 병원 영역(섹션 제목·타이틀·검색·
-/// 3개 바로가기·지역 진료비 시세 요약) → 쇼핑 추천(쇼핑이 열려 있고
-/// 판매 중 상품이 있을 때만) → 펫보험 제휴 카드 → 광고. 제휴 카드는
-/// 병원 데이터 카드와 인접하지 않게 쇼핑 추천 뒤로 옮겼다. 이전("출시 전
-/// 마무리" 지시서 A~C)엔 우리 아이 카드가 병원 영역 중간에 끼어 있었고,
-/// 지역 진료비 시세 요약은 맨 아래였다. "내 주변 가까운 병원 / 운영 20년
-/// 이상 / 최근 개원 / 최근 확인한 병원 / 저장한 병원" 세로 리스트 섹션들은
-/// 그보다 전에 시안에 없어 걷어냈다(사용자 확인) — 해당 병원들은 병원
-/// 탭·검색·저장 화면에서 계속 볼 수 있다.
-class HomeScreen extends StatelessWidget {
+/// 주제별 홈(7차 S-3) — 시작 고르기에서 고른 값(`start_focus_v1`)에 따라
+/// [DiaryHome] / [HospitalHome](기본) / [ShopHome]. 셋 다 같은 머리(브랜드 ·
+/// 로그인 표시 · 지역)를 쓰고, 목록 맨 끝은 인라인 광고다. 쇼핑 홈은 쇼핑
+/// 스위치가 확실히 열렸을 때만 — 닫힘·로딩·오류면 동물병원 홈(fail-closed).
+class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return const Scaffold(body: SafeArea(child: _HomeBody()));
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Scaffold(body: SafeArea(child: homeBodyFor(effectiveHomeFocus(ref))));
   }
 }
 
-class _HomeBody extends ConsumerWidget {
-  const _HomeBody();
+/// 지금 보여 줄 홈 주제 — 저장값(읽는 중이면 기본 동물병원), 쇼핑은 스위치가
+/// 열렸을 때만.
+StartFocus effectiveHomeFocus(WidgetRef ref) {
+  final focus = ref.watch(startFocusProvider).value ?? kDefaultStartFocus;
+  if (focus == StartFocus.shop && ref.watch(shopEnabledProvider).value != true) return StartFocus.hospital;
+  return focus;
+}
 
-  Future<void> _changeRegion(BuildContext context, WidgetRef ref) async {
-    final result = await showRegionPickerSheet(context);
-    if (result != null) {
-      await ref.read(regionProvider.notifier).selectRegion(result);
-    }
+Widget homeBodyFor(StartFocus focus) => switch (focus) {
+      StartFocus.diary => const DiaryHome(),
+      StartFocus.hospital => const HospitalHome(),
+      StartFocus.shop => const ShopHome(),
+    };
+
+/// 세 홈이 같이 쓰는 머리 — 브랜드 · 로그인 표시 · 지역([trailing]은 쇼핑 홈의
+/// 장바구니처럼 맨 끝에 덧붙일 것).
+class HomeHeader extends ConsumerWidget {
+  final Widget? trailing;
+
+  const HomeHeader({super.key, this.trailing});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final region = ref.watch(regionProvider).value?.filter ?? const RegionFilter.all();
+    return Row(
+      children: [
+        const Expanded(
+          child: Align(alignment: Alignment.centerLeft, child: BrandMark(fontSize: 26, showIcon: false)),
+        ),
+        const _HomeAuthBadge(),
+        const SizedBox(width: 6),
+        RegionIndicator(
+          region: region,
+          onTap: () async {
+            final result = await showRegionPickerSheet(context);
+            if (result != null) await ref.read(regionProvider.notifier).selectRegion(result);
+          },
+        ),
+        ?trailing,
+      ],
+    );
   }
+}
+
+/// 동물병원 홈(기본) — 머리 → 장구름 인사 → (지역 "전체"면) 우리 동네 카드 →
+/// 병원 영역(검색 → 진료비 시세 → 바로가기 3개) → 우리 아이 영역(일기 띠 ·
+/// 다가오는 예약·진료기록 · 1년 전 오늘) → 쇼핑 추천 → (제휴) → 광고.
+///
+/// 7차 S-3에서 우리 아이 영역을 바로가기 3개 아래로 옮겼다 — 쇼핑 추천은 그
+/// 뒤라 병원 데이터 카드(진료비 시세)와 붙지 않는다. 출처·기준일 줄과
+/// "평가하지 않아요" 한 곳 규칙은 그대로.
+class HospitalHome extends ConsumerWidget {
+  const HospitalHome({super.key});
 
   Future<void> _openSaved(BuildContext context, WidgetRef ref) async {
     final ok = await requireLogin(context, ref, message: '로그인하면 관심 있는 병원을 저장해두고 언제든 다시 찾아볼 수 있어요.');
@@ -84,18 +126,10 @@ class _HomeBody extends ConsumerWidget {
     final hasPets = user != null && (ref.watch(effectivePetsProvider).value?.isNotEmpty ?? false);
 
     return ListView(
+      key: const ValueKey('hospital_home'),
       padding: const EdgeInsets.fromLTRB(AppSpacing.page, 12, AppSpacing.page, 16),
       children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Align(alignment: Alignment.centerLeft, child: BrandMark(fontSize: 26, showIcon: false)),
-            ),
-            const _HomeAuthBadge(),
-            const SizedBox(width: 6),
-            RegionIndicator(region: region, onTap: () => _changeRegion(context, ref)),
-          ],
-        ),
+        const HomeHeader(),
         const SizedBox(height: 16),
         // "평가하지 않아요" 류 문구는 홈에서 한 곳에만 둔다(2차 업데이트 F) —
         // 게스트·반려동물 0마리는 이 인사 배너, 반려동물이 있는 회원은 버터색
@@ -103,12 +137,6 @@ class _HomeBody extends ConsumerWidget {
         const HomeGreetingBanner(),
         // 지역이 "전체"일 때만 — 우리 동네를 정하면 사라진다.
         if (region.isNationwide) ...[const SizedBox(height: 14), const _NeighborhoodCard()],
-        // 우리 아이 영역 — 버터색 일기 띠(로그인 + 반려동물, 0마리면 등록
-        // 안내) + 다가오는 예약·최근 진료기록 카드 + 1년 전 오늘 일기. 각자
-        // 조건이 안 맞으면 스스로 숨는다.
-        const _GapIfVisible(child: TodayDiaryRow()),
-        const _GapIfVisible(child: OurPetCard()),
-        const OnThisDayDiaryCard(),
         const SizedBox(height: 12),
         // 병원 영역 — 검색 → 진료비 시세 → 바로가기 순(2차 업데이트 F).
         _SearchHeroCard(
@@ -121,6 +149,7 @@ class _HomeBody extends ConsumerWidget {
         const FeeSummaryCard(),
         const SizedBox(height: AppSpacing.section),
         Row(
+          key: const ValueKey('hospital_home_shortcuts'),
           children: [
             Expanded(
               child: _ShortcutButton(
@@ -152,11 +181,16 @@ class _HomeBody extends ConsumerWidget {
             ),
           ],
         ),
+        // 우리 아이 영역 — 버터색 일기 띠(로그인 + 반려동물, 0마리면 등록
+        // 안내) + 다가오는 예약·최근 진료기록 카드 + 1년 전 오늘 일기. 각자
+        // 조건이 안 맞으면 스스로 숨는다.
+        const _GapIfVisible(child: TodayDiaryRow()),
+        const _GapIfVisible(child: OurPetCard()),
+        const OnThisDayDiaryCard(),
         const SizedBox(height: 28),
         const HomeShopRecommendation(),
         // 제휴 카드는 병원 데이터 카드(FeeSummaryCard)와 붙지 않게 쇼핑 추천
-        // 뒤에 둔다 — 쇼핑이 꺼져 위 섹션이 비어도 위아래 간격이 두 번
-        // 겹쳐 병원 영역과 충분히 떨어진다(CLAUDE.md 광고 배치 원칙).
+        // 뒤에 둔다(CLAUDE.md 광고 배치 원칙).
         // v1에서는 펫보험 카드를 숨긴다(kEnableInsuranceCard) — 코드는 그대로.
         if (kEnableInsuranceCard) ...[const SizedBox(height: AppSpacing.section), const AffiliateFeeCard()],
         const SizedBox(height: AppSpacing.section),

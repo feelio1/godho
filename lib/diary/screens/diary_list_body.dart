@@ -1,3 +1,4 @@
+import 'sample_diary_page_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -501,44 +502,13 @@ class _SampleDiaryPageEmpty extends StatelessWidget {
 
   const _SampleDiaryPageEmpty({required this.petName, required this.onWrite});
 
-  static const assetPath = 'assets/diary/sample_page.png';
-
   @override
   Widget build(BuildContext context) {
     return ListView(
       key: const ValueKey('diary_sample_page'),
       padding: const EdgeInsets.fromLTRB(AppSpacing.page, 16, AppSpacing.page, 96),
       children: [
-        Center(
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Container(
-                decoration: BoxDecoration(
-                  border: Border.all(color: AppColors.borderCard),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Image.asset(assetPath, width: 240, semanticLabel: '견본 그림일기 장'),
-              ),
-              Positioned(
-                left: 8,
-                top: 8,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: AppColors.closedBg,
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                  ),
-                  child: const Text(
-                    '견본',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.closedText),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+        const Center(child: SampleDiaryPageImage()),
         const SizedBox(height: 14),
         Text(
           keepWords('일기를 쓰면 이렇게 그림일기 장이 돼요'),

@@ -59,6 +59,15 @@ final productsProvider = FutureProvider.autoDispose<ProductPage>((ref) {
 
 /// 상품이 1개 이상 있는 카테고리 — 스토어 홈 칩이 빈 결과를 보여주지 않게
 /// 한다. 직판 카탈로그가 작아(수십 개) 상태 필터만 건 한 번의 조회로 센다.
+/// 홈(쇼핑 홈, 7차 S-3)의 "새로 들어왔어요" — 카테고리 칩 선택과 무관하게 판매 중
+/// 상품을 등록일 최신순으로 [limit]개까지.
+final shopNewProductsProvider = FutureProvider.autoDispose.family<List<Product>, int>((ref, limit) async {
+  final page = await ref.watch(shopRepositoryProvider).fetchProducts(limit: kShopCatalogLimit);
+  final active = page.products.where((p) => p.status == ProductStatus.active).toList()
+    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  return active.take(limit).toList();
+});
+
 final availableShopCategoriesProvider = FutureProvider.autoDispose<Set<ProductCategory>>((ref) async {
   final page = await ref.watch(shopRepositoryProvider).fetchProducts(limit: 500);
   return {for (final p in page.products) p.category};

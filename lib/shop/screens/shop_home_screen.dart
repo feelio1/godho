@@ -21,48 +21,17 @@ class ShopHomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final productsAsync = ref.watch(productsProvider);
     final recommendedAsync = ref.watch(recommendedProductsProvider);
-    final cartCount = ref.watch(cartItemCountProvider);
 
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 68,
         title: const Text('쇼핑', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
-        actions: [
-          Stack(
-            alignment: Alignment.center,
-            children: [
-              IconButton(
-                icon: const Icon(Icons.shopping_cart_outlined),
-                tooltip: '장바구니',
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CartScreen())),
-              ),
-              if (cartCount > 0)
-                Positioned(
-                  right: 6,
-                  top: 8,
-                  child: Container(
-                    constraints: const BoxConstraints(minWidth: 20),
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.primary,
-                      borderRadius: BorderRadius.circular(AppRadius.pill),
-                      border: Border.all(color: AppColors.backgroundLight, width: 1.5),
-                    ),
-                    child: Text(
-                      cartCount > 99 ? '99+' : '$cartCount',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
+        actions: const [ShopCartButton()],
       ),
       body: ListView(
         padding: const EdgeInsets.only(top: 4, bottom: 16),
         children: [
-          const _ShippingStrip(),
+          const ShopShippingStrip(),
           const _CategoryChips(),
           recommendedAsync.maybeWhen(
             data: (products) => products.isEmpty
@@ -105,12 +74,12 @@ class ShopHomeScreen extends ConsumerWidget {
                             crossAxisSpacing: spacing,
                             mainAxisExtent:
                                 cardWidth +
-                                _ProductCard.textAreaHeight(
+                                ShopProductCard.textAreaHeight(
                                   context,
                                   withStrikePrice: page.products.any((p) => p.isOnSale),
                                 ),
                           ),
-                          itemBuilder: (context, index) => _ProductCard(product: page.products[index]),
+                          itemBuilder: (context, index) => ShopProductCard(product: page.products[index]),
                         );
                       },
                     ),
@@ -199,13 +168,13 @@ class _RecommendedSection extends StatelessWidget {
           child: Text('우리 아이에게 맞는', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
         ),
         SizedBox(
-          height: 150 + _ProductCard.textAreaHeight(context, withStrikePrice: products.any((p) => p.isOnSale)),
+          height: 150 + ShopProductCard.textAreaHeight(context, withStrikePrice: products.any((p) => p.isOnSale)),
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.page),
             itemCount: products.length,
             separatorBuilder: (context, i) => const SizedBox(width: 12),
-            itemBuilder: (context, i) => SizedBox(width: 150, child: _ProductCard(product: products[i])),
+            itemBuilder: (context, i) => SizedBox(width: 150, child: ShopProductCard(product: products[i])),
           ),
         ),
       ],
@@ -216,10 +185,10 @@ class _RecommendedSection extends StatelessWidget {
 /// 상품 카드("장구름의 수첩", 3차 업데이트 J-6) — 테두리 없이 정사각 사진
 /// (반지름 20) + 이름 14sp + 가격 17sp 굵게 + 옵션 수(회색). 정가 취소선·
 /// 할인율 연출은 하지 않는다(price만, CLAUDE.md).
-class _ProductCard extends StatelessWidget {
+class ShopProductCard extends StatelessWidget {
   final Product product;
 
-  const _ProductCard({required this.product});
+  const ShopProductCard({super.key, required this.product});
 
   static const _nameGap = 4.0;
   static const _priceGap = 2.0;
@@ -316,8 +285,8 @@ class _ProductCard extends StatelessWidget {
 
 /// 배송 안내 띠 — 판매자 배송 정책 그대로("3만 원 이상 무료배송, 그 아래는
 /// 3,000원"). 판매자 정보를 못 읽으면 그리지 않는다.
-class _ShippingStrip extends ConsumerWidget {
-  const _ShippingStrip();
+class ShopShippingStrip extends ConsumerWidget {
+  const ShopShippingStrip({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -376,6 +345,45 @@ class _ProductImage extends StatelessWidget {
         alignment: Alignment.center,
         child: const Icon(Icons.pets, color: AppColors.textPlaceholder, size: 32),
       ),
+    );
+  }
+}
+
+/// 장바구니 아이콘 + 담긴 수 배지(쇼핑 탭 위쪽 막대, 쇼핑 홈 머리).
+class ShopCartButton extends ConsumerWidget {
+  const ShopCartButton({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cartCount = ref.watch(cartItemCountProvider);
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        IconButton(
+          icon: const Icon(Icons.shopping_cart_outlined),
+          tooltip: '장바구니',
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const CartScreen())),
+        ),
+        if (cartCount > 0)
+          Positioned(
+            right: 6,
+            top: 8,
+            child: Container(
+              constraints: const BoxConstraints(minWidth: 20),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: AppColors.primary,
+                borderRadius: BorderRadius.circular(AppRadius.pill),
+                border: Border.all(color: AppColors.backgroundLight, width: 1.5),
+              ),
+              child: Text(
+                cartCount > 99 ? '99+' : '$cartCount',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

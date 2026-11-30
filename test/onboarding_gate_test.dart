@@ -53,7 +53,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('펫클'), findsOneWidget);
-    expect(find.text(keepWords('우리 아이 기록과 동물병원 정보를 한곳에')), findsOneWidget);
+    expect(find.text(keepWords('우리 아이 기록과\n동물병원 정보를 한곳에')), findsOneWidget);
     expect(find.text('공공데이터 기반 · 병원으로부터 비용을 받지 않아요'), findsOneWidget);
     expect(find.text('이미 계정이 있어요 · 로그인'), findsOneWidget);
   });

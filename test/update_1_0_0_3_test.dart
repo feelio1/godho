@@ -484,6 +484,8 @@ void main() {
       }
 
       expect(find.text('동물병원 가기 전에\n확인하세요'), findsOneWidget);
+      // 7차 S-3: 우리 아이 영역은 바로가기 3개 아래 — 스크롤해서 찾는다.
+      await tester.scrollUntilVisible(_findPlain('우리 아이를 등록하면 일기를 남길 수 있어요'), 300);
       expect(_findPlain('우리 아이를 등록하면 일기를 남길 수 있어요'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

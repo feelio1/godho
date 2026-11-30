@@ -59,7 +59,7 @@ class OnboardingScreen extends StatelessWidget {
                         const BrandMark(fontSize: 34, showIcon: false, color: AppColors.primary),
                         const SizedBox(height: 16),
                         Text(
-                          keepWords('우리 아이 기록과 동물병원 정보를 한곳에'),
+                          keepWords('우리 아이 기록과\n동물병원 정보를 한곳에'),
                           style: const TextStyle(
                             fontSize: 22,
                             height: 1.45,
