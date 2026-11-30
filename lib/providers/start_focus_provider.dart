@@ -10,9 +10,17 @@ class StartFocusNotifier extends AsyncNotifier<StartFocus> {
   @override
   Future<StartFocus> build() async => await _prefs.load() ?? kDefaultStartFocus;
 
+  /// 고른 주제를 저장하고 홈을 바꾼다. 첫 로드([build], SharedPreferences 읽기)가 끝나기
+  /// 전에 불리면(첫 실행 시작 고르기 — provider를 처음 읽는 게 이 호출) 늦게 끝난 첫 로드가
+  /// "저장값 없음 → hospital"로 고른 값을 덮어쓰므로, 먼저 첫 로드를 기다린 뒤 저장·반영한다.
   Future<void> select(StartFocus focus) async {
-    state = AsyncValue.data(focus);
+    try {
+      await future;
+    } catch (_) {
+      // 첫 로드가 실패해도 고른 값은 그대로 반영한다.
+    }
     await _prefs.save(focus);
+    state = AsyncValue.data(focus);
   }
 }
 

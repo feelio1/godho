@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
@@ -581,5 +582,100 @@ void main() {
       expect(container.read(startFocusProvider).value, StartFocus.shop);
       expect(await const StartFocusPrefs().load(), StartFocus.shop);
     });
+  });
+
+  group('7차 버그: 첫 실행에 고른 홈이 바로 뜬다(재시작 없이)', () {
+    late Directory dir;
+    late HospitalBundle bundle;
+    setUpAll(() async {
+      bundle = await const BundleLoader().load();
+      await initializeDateFormatting('ko_KR');
+      await initializeDateFormatting('ko');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMessageHandler(
+        'plugins.flutter.io/google_mobile_ads',
+        (message) async => const StandardMethodCodec().encodeSuccessEnvelope(null),
+      );
+    });
+    setUp(() async => dir = await Directory.systemTemp.createTemp('s7bug'));
+    tearDown(() => dir.delete(recursive: true));
+
+    List<Override> overrides() => [
+          authStateProvider.overrideWith((ref) => Stream<User?>.value(null)),
+          effectivePetsProvider.overrideWith((ref) async => const <Pet>[]),
+          diaryRepositoryProvider.overrideWithValue(_FakeDiaryRepository(const [])),
+          diaryBookEnabledProvider.overrideWith((ref) => Stream.value(true)),
+          shopEnabledProvider.overrideWith((ref) => Stream.value(true)),
+          shopRepositoryProvider.overrideWithValue(_FakeShopRepository([_product('p1')])),
+          userRepositoryProvider.overrideWithValue(UserRepository(firestore: FakeFirebaseFirestore())),
+          diaryPageImageServiceProvider.overrideWithValue(_FakePageService(dir)),
+          locationProvider.overrideWith(_SpyLocation.new),
+          bundleProvider.overrideWith((ref) async => bundle),
+          appAnalyticsProvider.overrideWithValue(_FakeAnalytics()),
+        ];
+
+    Widget homeWhenBundleReady() => Consumer(
+          builder: (context, ref, _) => ref.watch(bundleProvider).hasValue ? const HomeScreen() : const SizedBox(),
+        );
+
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 12; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    for (final (focus, key) in [(StartFocus.diary, 'diary_home'), (StartFocus.shop, 'shop_home')]) {
+      testWidgets('provider를 처음 읽자마자 select(${focus.name}) → 늦게 끝난 첫 로드가 덮어쓰지 않는다', (tester) async {
+        SharedPreferences.setMockInitialValues({'onboarding_seen_v1': true});
+        // 앱처럼 SharedPreferences는 이미 한 번 읽혀 캐시돼 있다(온보딩 게이트가 먼저 읽음) —
+        // 그래야 첫 build()의 읽기가 select의 저장보다 먼저 끝나 덮어쓰기가 재현된다.
+        await tester.runAsync(SharedPreferences.getInstance);
+        final container = ProviderContainer(overrides: overrides());
+        addTearDown(container.dispose);
+        // 첫 읽기가 곧 select — build()(SharedPreferences 읽기)가 아직 안 끝났다.
+        // 홈처럼 지켜보는 쪽이 있는 상태에서(앱에서는 HomeScreen이 곧 구독한다).
+        final sub = container.listen(startFocusProvider, (_, _) {});
+        addTearDown(sub.close);
+        unawaited(container.read(startFocusProvider.notifier).select(focus));
+        for (var i = 0; i < 5; i++) {
+          await tester.pump();
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        }
+        expect(container.read(startFocusProvider).value, focus);
+        expect(await const StartFocusPrefs().load(), focus);
+
+        tester.view.physicalSize = const Size(360, 5200);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(home: homeWhenBundleReady()),
+        ));
+        await settle(tester);
+        expect(find.byKey(ValueKey(key)), findsOneWidget);
+        expect(find.byKey(const ValueKey('hospital_home')), findsNothing);
+      });
+    }
+
+    for (final (card, key) in [('우리 아이 그림일기', 'diary_home'), ('우리 아이 용품', 'shop_home')]) {
+      testWidgets('앱 데이터 없는 첫 실행 → 온보딩 → [시작하기] → "$card" → 메인 홈이 그 주제', (tester) async {
+        SharedPreferences.setMockInitialValues({});
+        tester.view.physicalSize = const Size(360, 5200);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(ProviderScope(
+          overrides: overrides(),
+          child: MaterialApp(home: OnboardingGate(child: homeWhenBundleReady())),
+        ));
+        await settle(tester);
+        await tester.tap(find.text('시작하기'));
+        await settle(tester);
+        await tester.tap(_plain(card));
+        await settle(tester);
+        expect(find.byType(HomeScreen), findsOneWidget);
+        expect(find.byKey(ValueKey(key)), findsOneWidget);
+        expect(find.byKey(const ValueKey('hospital_home')), findsNothing);
+      });
+    }
   });
 }
