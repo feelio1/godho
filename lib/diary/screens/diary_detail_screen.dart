@@ -151,8 +151,15 @@ class _DiaryDetailBody extends ConsumerWidget {
     );
     final hasGivenUp = displayPhotos.any((p) => p.kind == DiaryDisplayPhotoKind.localPending && p.givenUp);
 
+    // Android 15 edge-to-edge(7차 S-6): 목록 끝이 제스처 막대에 가리지 않게 아래 여백에
+    // 시스템 막대 높이를 더한다.
     return ListView(
-      padding: const EdgeInsets.all(AppSpacing.page),
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.page,
+        AppSpacing.page,
+        AppSpacing.page,
+        AppSpacing.page + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
         if (displayPhotos.isNotEmpty) ...[
           _PhotoPager(photos: displayPhotos),

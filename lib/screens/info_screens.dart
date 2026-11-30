@@ -373,7 +373,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('설정')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        // Android 15 edge-to-edge(7차 S-6): 맨 아래 회원 탈퇴가 제스처 막대에 가리지 않게.
+        padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + MediaQuery.paddingOf(context).bottom),
         children: [
           // 7차 S-5: 시작 고르기에서 고른 홈 주제를 여기서 바꾼다.
           const _SettingsSection(title: '홈', children: [StartFocusSettingTile()]),
