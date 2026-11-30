@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// 하단탭 — "방향 개편" 지시서 A: "지도" 탭이 "병원" 탭으로 바뀌었다
 /// (화면·로직은 그대로, 라벨·아이콘만). 최종 5개: 홈·병원·쇼핑·우리 아이·
-/// 내 정보.
+/// 내 정보 → 7차 S-4에서 홈·우리 아이·병원·쇼핑·내 정보 순.
 ///
 /// [MainShell] 전체를 직접 pump하지 않는다 — 그 안의 [NearbyMapScreen]이
 /// 카카오 지도 SDK 네이티브 플랫폼뷰를 쓰고, 이 테스트 환경(Android
@@ -16,7 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// destinations 리스트가 바뀌면 이 테스트도 함께 고쳐야 한다(복사본이라
 /// 자동으로 따라가지 않는다).
 void main() {
-  testWidgets('하단탭은 홈·병원·쇼핑·우리 아이·내 정보 5개이고, 이전 라벨(지도·캘린더·진료기록)은 없다', (tester) async {
+  testWidgets('하단탭은 홈·우리 아이·병원·쇼핑·내 정보 5개(7차 S-4)이고, 이전 라벨(지도·캘린더·진료기록)은 없다', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -26,9 +26,9 @@ void main() {
             // main_shell.dart의 NavigationBar destinations와 동일.
             destinations: const [
               NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: '홈'),
+              NavigationDestination(icon: Icon(Icons.pets_outlined), selectedIcon: Icon(Icons.pets), label: '우리 아이'),
               NavigationDestination(icon: Icon(Icons.local_hospital_outlined), selectedIcon: Icon(Icons.local_hospital), label: '병원'),
               NavigationDestination(icon: Icon(Icons.shopping_bag_outlined), selectedIcon: Icon(Icons.shopping_bag), label: '쇼핑'),
-              NavigationDestination(icon: Icon(Icons.pets_outlined), selectedIcon: Icon(Icons.pets), label: '우리 아이'),
               NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: '내 정보'),
             ],
           ),

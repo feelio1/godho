@@ -17,6 +17,7 @@ import 'package:petcliniccheck/data/app_analytics.dart';
 import 'package:petcliniccheck/data/bundle_loader.dart';
 import 'package:petcliniccheck/data/start_focus_prefs.dart';
 import 'package:petcliniccheck/data/user_repository.dart';
+import 'package:petcliniccheck/main.dart';
 import 'package:petcliniccheck/diary/data/diary_repository.dart';
 import 'package:petcliniccheck/diary/models/diary.dart';
 import 'package:petcliniccheck/diary/providers/diary_providers.dart';
@@ -33,6 +34,8 @@ import 'package:petcliniccheck/providers/auth_provider.dart';
 import 'package:petcliniccheck/providers/bundle_provider.dart';
 import 'package:petcliniccheck/providers/effective_pets_provider.dart';
 import 'package:petcliniccheck/providers/location_provider.dart';
+import 'package:petcliniccheck/providers/nav_provider.dart';
+import 'package:petcliniccheck/providers/start_focus_provider.dart';
 import 'package:petcliniccheck/screens/home_screen.dart';
 import 'package:petcliniccheck/screens/onboarding_gate.dart';
 import 'package:petcliniccheck/shop/data/shop_repository.dart';
@@ -40,6 +43,7 @@ import 'package:petcliniccheck/shop/models/cart_item.dart';
 import 'package:petcliniccheck/shop/models/product.dart';
 import 'package:petcliniccheck/shop/models/seller.dart';
 import 'package:petcliniccheck/shop/providers/shop_providers.dart';
+import 'package:petcliniccheck/start_focus/start_focus_setting.dart';
 import 'package:petcliniccheck/utils/keep_words.dart';
 import 'package:petcliniccheck/widgets/fee_summary_card.dart';
 import 'package:petcliniccheck/widgets/home_shop_recommendation.dart';
@@ -504,6 +508,78 @@ void main() {
         await tester.pumpWidget(const SizedBox());
       }
       expect(_SpyLocation.requests, 0);
+    });
+  });
+
+  group('S-4 탭 순서 · S-5 설정 홈 화면', () {
+    testWidgets('앱 하단 막대는 enum 순서 그대로 — 홈·우리 아이·병원·쇼핑·내 정보, 시작은 홈 탭', (tester) async {
+      SharedPreferences.setMockInitialValues({'onboarding_seen_v1': true});
+      await tester.pumpWidget(const ProviderScope(child: PetClinicCheckApp()));
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 300)));
+      await tester.pump();
+      await tester.pump();
+      final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+      expect(bar.destinations.map((d) => (d as NavigationDestination).label), ['홈', '우리 아이', '병원', '쇼핑', '내 정보']);
+      expect(bar.destinations.map((d) => (d as NavigationDestination).label), AppTab.values.map(appTabLabel));
+      expect(bar.selectedIndex, AppTab.home.index);
+      // 병원(지도) 탭은 처음 열 때 만든다 — 시작 때 위치 권한을 묻지 않게.
+      expect(find.byType(IndexedStack), findsOneWidget);
+      expect(find.text('지도'), findsNothing);
+    });
+
+    testWidgets('설정 > 홈 화면: 지금 값 표시, 시트에서 고르면 홈이 바로 바뀐다(용품 카드는 쇼핑 열림일 때만)', (tester) async {
+      SharedPreferences.setMockInitialValues({'onboarding_seen_v1': true});
+      Future<void> pumpSettings(Stream<bool> shop) async {
+        await tester.pumpWidget(ProviderScope(
+          overrides: [
+            diaryBookEnabledProvider.overrideWith((ref) => Stream.value(true)),
+            shopEnabledProvider.overrideWith((ref) => shop),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Column(
+                children: [
+                  const StartFocusSettingTile(),
+                  Consumer(builder: (context, ref, _) => Text('홈=${effectiveHomeFocus(ref).name}')),
+                ],
+              ),
+            ),
+          ),
+        ));
+        await tester.pumpAndSettle();
+      }
+
+      await pumpSettings(Stream.value(false));
+      expect(find.text('동물병원'), findsOneWidget);
+      expect(find.text('홈=hospital'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('settings_home_focus')));
+      await tester.pumpAndSettle();
+      expect(_plain('우리 아이 용품'), findsNothing);
+      await tester.tap(_plain('우리 아이 그림일기'));
+      await tester.pumpAndSettle();
+      expect(find.text('홈=diary'), findsOneWidget);
+      expect(find.text('그림일기'), findsOneWidget);
+      expect((await SharedPreferences.getInstance()).getString(StartFocusPrefs.key), 'diary');
+
+      await tester.pumpWidget(const SizedBox());
+      await pumpSettings(Stream.value(true));
+      await tester.tap(find.byKey(const ValueKey('settings_home_focus')));
+      await tester.pumpAndSettle();
+      await tester.tap(_plain('우리 아이 용품'));
+      await tester.pumpAndSettle();
+      expect(find.text('홈=shop'), findsOneWidget);
+      expect(find.text('용품'), findsOneWidget);
+    });
+
+    test('startFocusProvider: 저장값이 없으면 hospital, 고르면 저장', () async {
+      SharedPreferences.setMockInitialValues({});
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      expect(await container.read(startFocusProvider.future), StartFocus.hospital);
+      await container.read(startFocusProvider.notifier).select(StartFocus.shop);
+      expect(container.read(startFocusProvider).value, StartFocus.shop);
+      expect(await const StartFocusPrefs().load(), StartFocus.shop);
     });
   });
 }

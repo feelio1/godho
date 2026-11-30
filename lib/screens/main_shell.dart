@@ -42,8 +42,9 @@ import 'nearby_map_screen.dart';
 import 'pet_tab_screen.dart';
 import 'shop_screen.dart';
 
-/// Root shell holding the 5 bottom tabs: 홈 / 병원 / 쇼핑 / 우리 아이 /
-/// 내 정보("방향 개편" 지시서 A — "지도" 탭을 "병원" 탭으로. 화면·로직은
+/// Root shell holding the 5 bottom tabs: 홈 / 우리 아이 / 병원 / 쇼핑 /
+/// 내 정보(7차 S-4 순서 — [AppTab] 순서 그대로 만든다). 이전 순서는 홈 / 병원 /
+/// 쇼핑 / 우리 아이 / 내 정보("방향 개편" 지시서 A — "지도" 탭을 "병원" 탭으로. 화면·로직은
 /// 그대로, 라벨·아이콘만 바뀌었다 — enum 이름(AppTab.map)은 호출부 diff를
 /// 줄이려 그대로 둔다). 이전엔 "탭 개편" 지시서로 쇼핑 탭 추가, 캘린더+
 /// 진료기록을 "우리 아이" 탭 하나로 통합했다. 그 전엔 홈 / 지도 / 캘린더 /
@@ -442,11 +443,15 @@ class _MainShellBodyState extends ConsumerState<_MainShellBody> with WidgetsBind
           body: IndexedStack(
             index: selectedIndex,
             children: [
-              const HomeScreen(),
-              _mapTabOpened ? const NearbyMapScreen() : const SizedBox.shrink(),
-              const ShopScreen(),
-              const PetTabScreen(),
-              const MyInfoScreen(),
+              for (final tab in AppTab.values)
+                switch (tab) {
+                  AppTab.home => const HomeScreen(),
+                  AppTab.pet => const PetTabScreen(),
+                  // "병원" 탭(지도)은 처음 열 때 만든다(위치 권한 요청이 앱 시작에 뜨지 않게).
+                  AppTab.map => _mapTabOpened ? const NearbyMapScreen() : const SizedBox.shrink(),
+                  AppTab.shop => const ShopScreen(),
+                  AppTab.my => const MyInfoScreen(),
+                },
             ],
           ),
           // 스프린트 15 지시서 6: 전역 배너를 걷어내고 홈 화면 안(검색 세트
@@ -454,20 +459,35 @@ class _MainShellBodyState extends ConsumerState<_MainShellBody> with WidgetsBind
           bottomNavigationBar: NavigationBar(
             selectedIndex: selectedIndex,
             onDestinationSelected: (index) => ref.read(selectedTabProvider.notifier).state = index,
-            destinations: const [
-              NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: '홈'),
-              NavigationDestination(
-                icon: Icon(Icons.local_hospital_outlined),
-                selectedIcon: Icon(Icons.local_hospital),
-                label: '병원',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.shopping_bag_outlined),
-                selectedIcon: Icon(Icons.shopping_bag),
-                label: '쇼핑',
-              ),
-              NavigationDestination(icon: Icon(Icons.pets_outlined), selectedIcon: Icon(Icons.pets), label: '우리 아이'),
-              NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: '내 정보'),
+            destinations: [
+              for (final tab in AppTab.values)
+                switch (tab) {
+                  AppTab.home => NavigationDestination(
+                      icon: const Icon(Icons.home_outlined),
+                      selectedIcon: const Icon(Icons.home),
+                      label: appTabLabel(tab),
+                    ),
+                  AppTab.pet => NavigationDestination(
+                      icon: const Icon(Icons.pets_outlined),
+                      selectedIcon: const Icon(Icons.pets),
+                      label: appTabLabel(tab),
+                    ),
+                  AppTab.map => NavigationDestination(
+                      icon: const Icon(Icons.local_hospital_outlined),
+                      selectedIcon: const Icon(Icons.local_hospital),
+                      label: appTabLabel(tab),
+                    ),
+                  AppTab.shop => NavigationDestination(
+                      icon: const Icon(Icons.shopping_bag_outlined),
+                      selectedIcon: const Icon(Icons.shopping_bag),
+                      label: appTabLabel(tab),
+                    ),
+                  AppTab.my => NavigationDestination(
+                      icon: const Icon(Icons.person_outline),
+                      selectedIcon: const Icon(Icons.person),
+                      label: appTabLabel(tab),
+                    ),
+                },
             ],
           ),
         ),

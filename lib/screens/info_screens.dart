@@ -16,6 +16,7 @@ import '../notifications/notification_service.dart';
 import '../providers/auth_provider.dart';
 import '../providers/bundle_provider.dart';
 import '../providers/fee_provider.dart';
+import '../start_focus/start_focus_setting.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
 import '../theme/app_text_styles.dart';
@@ -374,6 +375,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          // 7차 S-5: 시작 고르기에서 고른 홈 주제를 여기서 바꾼다.
+          const _SettingsSection(title: '홈', children: [StartFocusSettingTile()]),
+          const SizedBox(height: 16),
           _SettingsSection(
             title: '알림',
             children: [
