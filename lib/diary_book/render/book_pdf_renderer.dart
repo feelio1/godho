@@ -76,7 +76,7 @@ class BookPalette {
   static const crossDot = PdfColor.fromInt(0xFFDEE6F2);
 
   /// 스티커 — 모래(발자국)·연파랑(구름·줄무늬 테이프).
-  static const stickerSand = PdfColor.fromInt(0xFFD6BE96);
+  static const stickerSand = PdfColor.fromInt(0xFFD9C8A8);
   static const stickerBlue = PdfColor.fromInt(0xFFA0BEE4);
 
   /// 고무도장 잉크(네이비 계열).
@@ -176,7 +176,7 @@ HandJitter handJitter(int seed, int index) => HandJitter(
 const double _mm = PdfPageFormat.mm;
 
 /// 렌더러 버전 — 그리는 방식이 바뀌면 올려서 캐시된 미리보기를 무효화한다.
-const int kBookRendererVersion = 7;
+const int kBookRendererVersion = 8;
 
 /// 공유 이미지 하단 표시 글자 크기(pt) — 쪽 안쪽 하단 여백(원고지 아래, 안전
 /// 영역 안, 쪽 번호 자리)에 작게.
