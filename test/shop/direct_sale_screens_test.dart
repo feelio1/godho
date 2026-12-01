@@ -186,7 +186,7 @@ void main() {
   });
 
   group('주문서', () {
-    testWidgets('따로 배송 상품이 있으면 배송비 합계 아래에 내역을, 동의 문구는 공급업체 제공', (tester) async {
+    testWidgets('따로 배송 상품이 있으면 배송비 합계 아래에 내역을, 동의 문구는 처리 위탁 안내(공급업체·택배사)', (tester) async {
       final lines = [
         CartLine(product: _product('a', price: 30000), quantity: 1),
         CartLine(product: _product('kennel', shippingClass: ShippingClass.bulky), quantity: 2),
@@ -198,7 +198,7 @@ void main() {
       expect(find.text('· 따로 배송 상품 1종 4,000원'), findsOneWidget);
       expect(find.text('4,000원'), findsOneWidget);
 
-      await tester.scrollUntilVisible(find.text('배송을 위한 개인정보 제3자 제공 동의 (상품 공급업체)'), 300,
+      await tester.scrollUntilVisible(find.text('배송을 위한 개인정보 처리 위탁 안내 (상품 공급업체·택배사)'), 300,
           scrollable: find.byType(Scrollable).first);
       expect(find.text('개인정보 판매자 제공 동의'), findsNothing);
     });

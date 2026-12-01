@@ -11,29 +11,15 @@ import 'package:petcliniccheck/shop/pricing.dart';
 import 'package:petcliniccheck/shop/providers/shop_providers.dart';
 import 'package:petcliniccheck/shop/screens/checkout_screen.dart';
 
-/// 결제 게이트웨이가 없는 지금("쇼핑 기초" 지시서 0·4·5-4) 결제 버튼은
-/// 배송지·동의를 전부 채워도 비활성 상태이고, 주문 문서도 만들지 않는다
-/// — [paymentGatewayProvider]가 null을 돌려주는 기본 동작 그대로 쓴다
-/// (따로 오버라이드하지 않음).
+/// 결제 게이트웨이가 없으면(클라이언트 키·결제 스위치 없음 — 테스트 기본 상태) 결제 버튼은
+/// 배송지·동의를 전부 채워도 비활성 상태다 — 8차부터 앱은 주문을 직접 쓰지 않는다.
 class _FakeShopRepository implements ShopRepository {
-  int createPendingOrderCallCount = 0;
   final Seller seller;
 
   _FakeShopRepository(this.seller);
 
   @override
   Future<Seller?> fetchSeller(String sellerId) async => seller;
-
-  @override
-  Future<ShopOrder> createPendingOrder({
-    required String uid,
-    required List<OrderItem> items,
-    required Map<String, int> shippingFees,
-    required ShippingAddress shippingAddress,
-  }) async {
-    createPendingOrderCallCount++;
-    throw UnimplementedError('이 테스트에서는 호출되면 안 된다');
-  }
 
   @override
   Future<void> addToCart(String uid, {required String productId, String? optionId, int quantity = 1}) =>
@@ -134,6 +120,5 @@ void main() {
     expect(find.textContaining('원 결제하기'), findsOneWidget);
     expect(button.onPressed, isNull);
 
-    expect(fakeRepo.createPendingOrderCallCount, 0);
   });
 }

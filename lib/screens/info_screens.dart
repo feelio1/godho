@@ -16,6 +16,8 @@ import '../notifications/notification_service.dart';
 import '../providers/auth_provider.dart';
 import '../providers/bundle_provider.dart';
 import '../providers/fee_provider.dart';
+import '../shop/data/shop_repository.dart';
+import '../shop/providers/shop_providers.dart';
 import '../start_focus/start_focus_setting.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_dimens.dart';
@@ -180,6 +182,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ref.read(adSuppressionProvider).during(() => _runDeleteAccountFlow(context, uid));
 
   Future<void> _runDeleteAccountFlow(BuildContext context, String uid) async {
+    // 8차 T-9: 진행 중인 쇼핑 주문이 있으면 탈퇴 전에 안내하고 멈춘다(배송·환불을 마쳐야
+    // 한다). 주문 문서는 탈퇴해도 지우지 않는다(전자상거래법 5년 보관) — 배송이 끝난
+    // 주문의 배송지는 서버(redactOrdersOnAccountDelete)가 탈퇴 뒤 줄인다.
+    final orderCheck = await ordersBlockingAccountDeletion(ref.read(shopRepositoryProvider), uid);
+    if (!context.mounted) return;
+    if (orderCheck != null) {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('회원 탈퇴'),
+          content: Text(orderCheck, style: const TextStyle(height: 1.5)),
+          actions: [TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('확인'))],
+        ),
+      );
+      return;
+    }
     final step1 = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -985,5 +1003,18 @@ class _TermRow extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// 회원 탈퇴를 막아야 하면 그 안내 문구, 아니면 null(8차 T-9). 주문 내역을 못 읽으면
+/// (오프라인 등) 확인될 때까지 탈퇴하지 않는다.
+@visibleForTesting
+Future<String?> ordersBlockingAccountDeletion(ShopRepository repo, String uid) async {
+  try {
+    final orders = await repo.streamMyOrders(uid).first.timeout(const Duration(seconds: 10));
+    if (orders.any((o) => o.status.isInProgress)) return '진행 중인 주문이 있어요. 배송이 끝난 뒤 탈퇴할 수 있어요.';
+    return null;
+  } catch (_) {
+    return '주문 내역을 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
   }
 }

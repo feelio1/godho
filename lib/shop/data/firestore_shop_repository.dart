@@ -129,33 +129,6 @@ class FirestoreShopRepository implements ShopRepository {
   }
 
   @override
-  Future<ShopOrder> createPendingOrder({
-    required String uid,
-    required List<OrderItem> items,
-    required Map<String, int> shippingFees,
-    required ShippingAddress shippingAddress,
-  }) async {
-    final itemsTotal = items.fold<int>(0, (total, item) => total + item.lineTotal);
-    final shippingTotal = shippingFees.values.fold<int>(0, (total, fee) => total + fee);
-    final now = DateTime.now();
-    final order = ShopOrder(
-      id: '',
-      uid: uid,
-      status: OrderStatus.pendingPayment,
-      createdAt: now,
-      updatedAt: now,
-      items: items,
-      shippingFees: shippingFees,
-      itemsTotal: itemsTotal,
-      shippingTotal: shippingTotal,
-      grandTotal: itemsTotal + shippingTotal,
-      shippingAddress: shippingAddress,
-    );
-    final doc = await _orders.add(order.toFirestore());
-    return ShopOrder.fromFirestore(doc.id, order.toFirestore());
-  }
-
-  @override
   Stream<List<ShopOrder>> streamMyOrders(String uid) {
     return _orders
         .where('uid', isEqualTo: uid)

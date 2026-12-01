@@ -46,6 +46,38 @@
 	<array>
 		<!-- 네이버 지도 앱 열기(없으면 웹으로). 카카오 로그인을 켜면 카카오 스킴(kakaokompassauth, kakaolink)을 여기에 더한다. -->
 		<string>nmap</string>
+		<!-- 토스페이먼츠 결제창이 여는 카드사·간편결제 앱(8차 T-3, iOS 실기기 미확인). -->
+		<string>supertoss</string>
+		<string>kakaotalk</string>
+		<string>payco</string>
+		<string>naversearchthirdlogin</string>
+		<string>lpayapp</string>
+		<string>ispmobile</string>
+		<string>kb-acp</string>
+		<string>liivbank</string>
+		<string>newliiv</string>
+		<string>kbbank</string>
+		<string>mpocket.online.ansimclick</string>
+		<string>shinhan-sr-ansimclick</string>
+		<string>smshinhanansimclick</string>
+		<string>hdcardappcardansimclick</string>
+		<string>smhyundaiansimclick</string>
+		<string>lottesmartpay</string>
+		<string>lotteappcard</string>
+		<string>nhappcardansimclick</string>
+		<string>nhallonepayansimclick</string>
+		<string>hanawalletmembers</string>
+		<string>citimobileapp</string>
+		<string>citicardappkr</string>
+		<string>wooripay</string>
+		<string>com.wooricard.wcard</string>
+		<string>newsmartpib</string>
+		<string>kftc-bankpay</string>
+		<string>samsungpay</string>
+		<string>scardcertiapp</string>
+		<string>shinsegaeeasypayment</string>
+		<string>chaipayment</string>
+		<string>v3mobileplusweb</string>
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>

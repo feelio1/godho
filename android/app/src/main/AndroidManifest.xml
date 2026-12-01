@@ -23,7 +23,10 @@
     <application
         android:label="펫클"
         android:name=".MainApplication"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true">
+        <!-- usesCleartextTraffic: 토스페이먼츠 결제위젯 SDK README 요구사항(8차 T-3) — 결제창 웹뷰
+             안에서 일부 카드사 페이지·앱 연결이 http로 열린다. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -121,6 +124,16 @@
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="nmap" />
+        </intent>
+        <!-- 토스페이먼츠 결제창이 카드사·간편결제 앱을 여는 intent:// 링크(8차 T-3). SDK는
+             launchUrl로 바로 열고(패키지 조회 불필요), 앱이 없으면 마켓으로 보낸다. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="intent" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="market" />
         </intent>
     </queries>
 </manifest>

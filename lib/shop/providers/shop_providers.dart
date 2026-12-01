@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -11,6 +13,7 @@ import '../models/cart_item.dart';
 import '../models/product.dart';
 import '../models/seller.dart';
 import '../models/shop_order.dart';
+import '../payment/payment_gateway.dart';
 import '../recommend.dart';
 
 final shopRepositoryProvider = Provider<ShopRepository>((ref) => FirestoreShopRepository());
@@ -37,6 +40,32 @@ Stream<bool> _watchShopEnabled(FirebaseFirestore firestore) async* {
     });
   } catch (_) {
     yield false;
+  }
+}
+
+/// `config/shop`의 결제 스위치(8차 T-3) — `paymentEnabled`·`allowTestKey`가 정확히 true일
+/// 때만 켜진 것으로 본다. 문서·필드 없음·읽기 실패는 전부 닫힘(fail-closed).
+final shopPaymentSwitchProvider = StreamProvider<ShopPaymentSwitch>((ref) {
+  if (!kEnableShopCode) return Stream.value(ShopPaymentSwitch.closed);
+  return _watchPaymentSwitch(ref.watch(shopFirestoreProvider));
+});
+
+Stream<ShopPaymentSwitch> _watchPaymentSwitch(FirebaseFirestore firestore) async* {
+  try {
+    yield* firestore.collection('config').doc('shop').snapshots().map((doc) {
+      final data = doc.data();
+      return ShopPaymentSwitch(
+        paymentEnabled: data?['paymentEnabled'] == true,
+        allowTestKey: data?['allowTestKey'] == true,
+      );
+    }).transform(
+      // 읽기 오류(오프라인·권한)는 닫힘 값으로 바꿔 흘린다 — 열려 있던 상태로 남지 않게.
+      StreamTransformer<ShopPaymentSwitch, ShopPaymentSwitch>.fromHandlers(
+        handleError: (error, stackTrace, sink) => sink.add(ShopPaymentSwitch.closed),
+      ),
+    );
+  } catch (_) {
+    yield ShopPaymentSwitch.closed;
   }
 }
 

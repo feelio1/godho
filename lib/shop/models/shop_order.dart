@@ -1,10 +1,11 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
-/// 주문 상태("쇼핑 기초" 지시서 2) — 정상 경로는 `pendingPayment → paid →
+/// 주문 상태("쇼핑 기초" 지시서 2, 8차) — 정상 경로는 `pendingPayment → paid →
 /// preparing → shipped → delivered`, 분기로 취소(`cancelRequested →
-/// cancelled`)·반품(`returnRequested → returned → refunded`)이 있다.
-/// 클라이언트는 `pendingPayment`만 만들 수 있고, 그다음 상태 전이는 전부
-/// 서버/관리자 몫이다(`firestore.rules`: orders는 update/delete 불가).
+/// cancelled`)·반품(`returnRequested → returned → refunded`)이 있고, 결제하지 않고
+/// 24시간이 지난 결제 대기 주문은 `expired`(목록에 보이지 않음). 8차부터 주문은
+/// 서버(createShopOrder)만 만들고, 상태 전이도 전부 서버/관리자 몫이다
+/// (`firestore.rules`: orders는 클라이언트 create/update/delete 불가).
 enum OrderStatus {
   pendingPayment,
   paid,
@@ -15,7 +16,21 @@ enum OrderStatus {
   cancelled,
   returnRequested,
   returned,
-  refunded;
+  refunded,
+  expired;
+
+  /// 주문 내역 목록에 보이는지 — 결제 전(`pendingPayment`)·만료(`expired`)는 뺀다.
+  bool get isVisibleInHistory => this != OrderStatus.pendingPayment && this != OrderStatus.expired;
+
+  /// 배송·취소·환불이 아직 진행 중인 주문 — 있으면 회원 탈퇴를 막는다(8차 T-9).
+  bool get isInProgress => const {
+        OrderStatus.paid,
+        OrderStatus.preparing,
+        OrderStatus.shipped,
+        OrderStatus.cancelRequested,
+        OrderStatus.returnRequested,
+        OrderStatus.returned,
+      }.contains(this);
 
   static OrderStatus fromFirestore(String? value) => OrderStatus.values.firstWhere(
         (e) => e.name == value,
@@ -65,7 +80,7 @@ class OrderItem {
       };
 }
 
-/// 배송지 — 우편번호 검색 없이 직접 입력(지시서 5-4, 나중에 교체 가능).
+/// 배송지 — 주문서에서 카카오 주소 검색(8차 T-7) 또는 직접 입력.
 class ShippingAddress {
   final String name;
   final String phone;
@@ -107,33 +122,54 @@ class ShippingAddress {
       };
 }
 
-/// 결제 정보 — PG 연동 전이라 전부 비어 있다("쇼핑 기초" 지시서 0 결제
-/// 미정). 서버가 결제 승인 후 이 필드들을 채운다.
+/// 결제 정보 — 서버(confirmShopPayment·웹훅·취소)가 승인 응답에서 필요한 필드만
+/// 채운다(8차 T-4). 토스 응답 원문은 저장하지 않는다.
 class PaymentInfo {
   final String? provider;
-  final String? txId;
+  final String? paymentKey;
   final String? method;
-  final DateTime? paidAt;
+  final DateTime? approvedAt;
+  final String? receiptUrl;
+  final int? totalAmount;
+  final int? canceledAmount;
+  final DateTime? canceledAt;
 
-  const PaymentInfo({this.provider, this.txId, this.method, this.paidAt});
+  const PaymentInfo({
+    this.provider,
+    this.paymentKey,
+    this.method,
+    this.approvedAt,
+    this.receiptUrl,
+    this.totalAmount,
+    this.canceledAmount,
+    this.canceledAt,
+  });
 
-  bool get isEmpty => provider == null && txId == null && method == null && paidAt == null;
+  bool get isEmpty => provider == null && paymentKey == null && method == null && approvedAt == null;
 
   factory PaymentInfo.fromFirestore(Map<String, dynamic>? data) {
     if (data == null) return const PaymentInfo();
     return PaymentInfo(
       provider: data['provider'] as String?,
-      txId: data['txId'] as String?,
+      paymentKey: data['paymentKey'] as String?,
       method: data['method'] as String?,
-      paidAt: (data['paidAt'] as Timestamp?)?.toDate(),
+      approvedAt: (data['approvedAt'] as Timestamp?)?.toDate(),
+      receiptUrl: data['receiptUrl'] as String?,
+      totalAmount: (data['totalAmount'] as num?)?.toInt(),
+      canceledAmount: (data['canceledAmount'] as num?)?.toInt(),
+      canceledAt: (data['canceledAt'] as Timestamp?)?.toDate(),
     );
   }
 
   Map<String, dynamic> toFirestore() => {
         'provider': provider,
-        'txId': txId,
+        'paymentKey': paymentKey,
         'method': method,
-        'paidAt': paidAt != null ? Timestamp.fromDate(paidAt!) : null,
+        'approvedAt': approvedAt != null ? Timestamp.fromDate(approvedAt!) : null,
+        'receiptUrl': receiptUrl,
+        'totalAmount': totalAmount,
+        'canceledAmount': canceledAmount,
+        'canceledAt': canceledAt != null ? Timestamp.fromDate(canceledAt!) : null,
       };
 }
 
@@ -159,9 +195,8 @@ class ShipmentInfo {
       };
 }
 
-/// `orders/{orderId}` 문서. 클라이언트는 `status: pendingPayment`로만
-/// 생성할 수 있다("쇼핑 기초" 지시서 0·3) — 결제 승인·상태 변경·배송
-/// 등록은 전부 나중에 Cloud Functions/관리자 몫이다.
+/// `orders/{orderId}` 문서 — 8차부터 서버(createShopOrder)만 만든다. 결제 승인·상태
+/// 변경·배송 등록은 Cloud Functions/관리 도구(tool/shop_admin) 몫이다.
 class ShopOrder {
   final String id;
   final String uid;
@@ -181,6 +216,9 @@ class ShopOrder {
   /// 판매자별 송장 — key는 sellerId.
   final Map<String, ShipmentInfo> shipments;
 
+  /// 토스 주문명("첫 상품 이름 외 n건") — 서버가 만든다.
+  final String orderName;
+
   const ShopOrder({
     required this.id,
     required this.uid,
@@ -195,6 +233,7 @@ class ShopOrder {
     required this.shippingAddress,
     this.payment = const PaymentInfo(),
     this.shipments = const {},
+    this.orderName = '',
   });
 
   factory ShopOrder.fromFirestore(String id, Map<String, dynamic> data) => ShopOrder(
@@ -216,6 +255,7 @@ class ShopOrder {
         payment: PaymentInfo.fromFirestore(data['payment'] as Map<String, dynamic>?),
         shipments: (data['shipments'] as Map<String, dynamic>? ?? const {})
             .map((k, v) => MapEntry(k, ShipmentInfo.fromFirestore(v as Map<String, dynamic>))),
+        orderName: data['orderName'] as String? ?? '',
       );
 
   Map<String, dynamic> toFirestore() => {
@@ -231,5 +271,6 @@ class ShopOrder {
         'shippingAddress': shippingAddress.toFirestore(),
         'payment': payment.toFirestore(),
         'shipments': shipments.map((k, v) => MapEntry(k, v.toFirestore())),
+        'orderName': orderName,
       };
 }

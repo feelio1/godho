@@ -351,8 +351,15 @@ class _CartFooter extends StatelessWidget {
             SizedBox(
               width: double.infinity,
               child: FilledButton(
-                onPressed: () =>
-                    Navigator.of(context).push(MaterialPageRoute(builder: (_) => CheckoutScreen(lines: lines))),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => CheckoutScreen(
+                      lines: lines,
+                      // 결제가 끝나면 장바구니에서 산 줄만 뺀다(살 수 없는 줄은 남는다).
+                      cartItemIds: [for (final l in lines.whereType<_CartLineEntry>()) l.cartItemId],
+                    ),
+                  ),
+                ),
                 child: const Text('주문하기'),
               ),
             ),

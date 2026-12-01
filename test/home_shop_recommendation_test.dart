@@ -43,15 +43,6 @@ class _FakeShopRepository implements ShopRepository {
   Future<void> clearCart(String uid) => throw UnimplementedError();
 
   @override
-  Future<ShopOrder> createPendingOrder({
-    required String uid,
-    required List<OrderItem> items,
-    required Map<String, int> shippingFees,
-    required ShippingAddress shippingAddress,
-  }) =>
-      throw UnimplementedError();
-
-  @override
   Future<ShopOrder?> fetchOrder(String orderId) => throw UnimplementedError();
 
   @override

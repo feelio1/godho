@@ -20,8 +20,8 @@ class ProductPage {
 /// 쇼핑 데이터 접근 인터페이스 — 화면은 이 인터페이스만 보고, 실제 구현은
 /// [FirestoreShopRepository]다(테스트는 가짜 구현이나 `fake_cloud_firestore`
 /// 로 바꿔 끼운다). 가격·주문 확정은 서버 몫이라는 원칙에 따라, 이 쪽에
-/// 있는 쓰기 메서드는 장바구니(개인 소유 데이터)와 "결제대기 주문
-/// 생성"뿐이다 — 주문 상태 변경 메서드는 의도적으로 없다.
+/// 있는 쓰기 메서드는 장바구니(개인 소유 데이터)뿐이다 — 8차부터 주문 생성은
+/// 서버 함수(`ShopFunctions.createShopOrder`)가 하고, 주문 쓰기 메서드는 없다.
 abstract class ShopRepository {
   Future<ProductPage> fetchProducts({
     ProductCategory? category,
@@ -44,15 +44,6 @@ abstract class ShopRepository {
   Future<void> removeFromCart(String uid, String itemId);
 
   Future<void> clearCart(String uid);
-
-  /// 결제대기(`pendingPayment`) 주문을 만든다 — 그 외 상태로는 만들 수
-  /// 없다(`firestore.rules`가 서버/관리자 외 상태 변경을 막는다).
-  Future<ShopOrder> createPendingOrder({
-    required String uid,
-    required List<OrderItem> items,
-    required Map<String, int> shippingFees,
-    required ShippingAddress shippingAddress,
-  });
 
   Stream<List<ShopOrder>> streamMyOrders(String uid);
 
