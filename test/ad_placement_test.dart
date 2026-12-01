@@ -327,6 +327,15 @@ void main() {
     });
   });
 
+  test('A-3 app-ads.txt: 구글 한 줄, 게시자 ID 자리가 채워져 있다', () {
+    final lines = File('legal_site/public/app-ads.txt')
+        .readAsLinesSync()
+        .where((l) => l.trim().isNotEmpty)
+        .toList();
+    expect(lines, hasLength(1));
+    expect(lines.single, matches(RegExp(r'^google\.com, pub-\d{16}, DIRECT, f08c47fec0942fa0$')));
+  });
+
   group('A-2 넣지 않는 곳', () {
     late Directory dir;
     setUp(() async => dir = await Directory.systemTemp.createTemp('ads'));
