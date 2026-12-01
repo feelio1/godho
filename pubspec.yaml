@@ -68,6 +68,14 @@ dependencies:
   printing: ^5.15.1
   tosspayments_widget_sdk_flutter: ^2.3.1
 
+
+# 토스 결제위젯 SDK가 가져오는 flutter_inappwebview_android 1.1.3의 android/build.gradle이 AGP 9에서
+# 막힌 getDefaultProguardFile('proguard-android.txt')를 써서 릴리스 빌드가 실패한다 — 그 줄만
+# 'proguard-android-optimize.txt'로 고친 저장소 사본을 쓴다(이유·지울 때: third_party/…/README.md).
+dependency_overrides:
+  flutter_inappwebview_android:
+    path: third_party/flutter_inappwebview_android
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
