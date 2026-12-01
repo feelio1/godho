@@ -67,5 +67,17 @@ service cloud.firestore {
       allow read: if request.auth != null && resource.data.uid == request.auth.uid;
       allow create, update, delete: if false;
     }
+
+    // 9차: 그림일기 책 주문 — 쇼핑 orders와 같게 본인 것만 읽고, 만들기·바꾸기·지우기는 서버(Cloud
+    // Functions)·관리 도구만.
+    match /book_orders/{orderId} {
+      allow read: if request.auth != null && resource.data.uid == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+
+    // 9차: 무료 제작권 쿠폰 — 클라이언트 읽기·쓰기 전면 거부(확인은 함수만).
+    match /book_coupons/{code} {
+      allow read, write: if false;
+    }
   }
 }

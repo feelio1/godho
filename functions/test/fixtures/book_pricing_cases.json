@@ -1,0 +1,59 @@
+{
+  "_comment": "그림일기 책 가격 공용 픽스처 — functions/src/book_pricing.js(functions/test/book_pricing.test.js)와 lib/diary_book/order/book_pricing.dart(test/update_1_0_0_11_test.dart)가 같이 읽어 같은 답을 내는지 확인한다. 아래 가격표는 테스트용 값이다(운영 값은 Firestore config/book_pricing).",
+  "pricing": {
+    "currency": "KRW",
+    "shippingFee": 3100,
+    "remoteExtraFee": 2700,
+    "bindings": {
+      "saddle": {
+        "enabled": true,
+        "label": "그림일기 공책",
+        "printer": "booktory",
+        "tiers": [{ "maxPages": 40, "price": 20000 }, { "maxPages": 64, "price": 24000 }],
+        "extraCopyPrice": 8000
+      },
+      "perfect": {
+        "enabled": true,
+        "label": "그림일기 책",
+        "printer": "wowpress",
+        "tiers": [{ "maxPages": 40, "price": 30000 }, { "maxPages": 80, "price": 45000 }, { "maxPages": 120, "price": 60000 }],
+        "extraCopyPrice": null
+      }
+    },
+    "print": { "saddle": { "separateCover": false }, "perfect": { "spineMmPerPage": 0.07, "spineMmBase": 0.4 } }
+  },
+  "cases": [
+    { "name": "중철 40쪽 1권", "binding": "saddle", "pageCount": 40, "copies": 1, "isRemote": false,
+      "expected": { "book": 20000, "extraCopies": 0, "shipping": 3100, "remote": 0, "coupon": 0, "total": 23100 } },
+    { "name": "중철 44쪽은 둘째 구간", "binding": "saddle", "pageCount": 44, "copies": 1, "isRemote": false,
+      "expected": { "book": 24000, "extraCopies": 0, "shipping": 3100, "remote": 0, "coupon": 0, "total": 27100 } },
+    { "name": "중철 한 권 더 2권(3권) + 제주", "binding": "saddle", "pageCount": 64, "copies": 3, "isRemote": true,
+      "expected": { "book": 24000, "extraCopies": 16000, "shipping": 3100, "remote": 2700, "coupon": 0, "total": 45800 } },
+    { "name": "무선 80쪽 경계", "binding": "perfect", "pageCount": 80, "copies": 1, "isRemote": false,
+      "expected": { "book": 45000, "extraCopies": 0, "shipping": 3100, "remote": 0, "coupon": 0, "total": 48100 } },
+    { "name": "무선 82쪽은 셋째 구간", "binding": "perfect", "pageCount": 82, "copies": 1, "isRemote": false,
+      "expected": { "book": 60000, "extraCopies": 0, "shipping": 3100, "remote": 0, "coupon": 0, "total": 63100 } },
+    { "name": "무선 한 권 더 불가(extraCopyPrice null)", "binding": "perfect", "pageCount": 40, "copies": 2, "isRemote": false, "problem": "copies" },
+    { "name": "중철 42쪽은 4의 배수 아님", "binding": "saddle", "pageCount": 42, "copies": 1, "isRemote": false, "problem": "page-count" },
+    { "name": "중철 68쪽 초과", "binding": "saddle", "pageCount": 68, "copies": 1, "isRemote": false, "problem": "page-count" },
+    { "name": "무선 홀수 쪽", "binding": "perfect", "pageCount": 41, "copies": 1, "isRemote": false, "problem": "page-count" },
+    { "name": "무선 122쪽 초과", "binding": "perfect", "pageCount": 122, "copies": 1, "isRemote": false, "problem": "page-count" },
+    { "name": "6권 초과", "binding": "saddle", "pageCount": 40, "copies": 6, "isRemote": false, "problem": "copies" },
+    { "name": "무료 제작권(배송비 포함) → 0원", "binding": "saddle", "pageCount": 64, "copies": 1, "isRemote": false,
+      "coupon": { "type": "free_book", "binding": "saddle", "maxPages": 64, "includesShipping": true },
+      "expected": { "book": 24000, "extraCopies": 0, "shipping": 3100, "remote": 0, "coupon": -27100, "total": 0 } },
+    { "name": "무료 제작권 + 제주(배송비 포함이면 도서 추가도)", "binding": "saddle", "pageCount": 40, "copies": 1, "isRemote": true,
+      "coupon": { "type": "free_book", "binding": "any", "maxPages": 64, "includesShipping": true },
+      "expected": { "book": 20000, "extraCopies": 0, "shipping": 3100, "remote": 2700, "coupon": -25800, "total": 0 } },
+    { "name": "무료 제작권 + 한 권 더는 그대로 결제", "binding": "saddle", "pageCount": 40, "copies": 2, "isRemote": false,
+      "coupon": { "type": "free_book", "binding": "saddle", "maxPages": 64, "includesShipping": true },
+      "expected": { "book": 20000, "extraCopies": 8000, "shipping": 3100, "remote": 0, "coupon": -23100, "total": 8000 } },
+    { "name": "무료 제작권(배송비 별도)", "binding": "saddle", "pageCount": 40, "copies": 1, "isRemote": false,
+      "coupon": { "type": "free_book", "binding": "saddle", "maxPages": 64, "includesShipping": false },
+      "expected": { "book": 20000, "extraCopies": 0, "shipping": 3100, "remote": 0, "coupon": -20000, "total": 3100 } },
+    { "name": "쿠폰 제본 불일치", "binding": "perfect", "pageCount": 40, "copies": 1, "isRemote": false,
+      "coupon": { "type": "free_book", "binding": "saddle", "maxPages": 64, "includesShipping": true }, "problem": "coupon-binding" },
+    { "name": "쿠폰 쪽수 초과", "binding": "perfect", "pageCount": 80, "copies": 1, "isRemote": false,
+      "coupon": { "type": "free_book", "binding": "any", "maxPages": 64, "includesShipping": true }, "problem": "coupon-pages" }
+  ]
+}

@@ -17,5 +17,19 @@ service firebase.storage {
       allow write: if request.auth != null && request.auth.uid == uid
                    && request.resource.size < 10 * 1024 * 1024;
     }
+
+    // 9차: 그림일기 책 인쇄 파일 — 본인 uid 경로, 그 주문(book_orders)이 본인 것이고 awaitingFile일
+    // 때만 쓰기, PDF(interior.pdf·cover.pdf)만, 파일당 200MB 이하. 읽기는 본인만. 지우기는 서버
+    // (만료·배송 완료 30일·탈퇴)가 한다.
+    match /book_print/{uid}/{orderId}/{fileName} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+                   && fileName in ['interior.pdf', 'cover.pdf']
+                   && request.resource.contentType == 'application/pdf'
+                   && request.resource.size <= 200 * 1024 * 1024
+                   && firestore.get(/databases/(default)/documents/book_orders/$(orderId)).data.uid == uid
+                   && firestore.get(/databases/(default)/documents/book_orders/$(orderId)).data.status == 'awaitingFile';
+      allow delete: if false;
+    }
   }
 }

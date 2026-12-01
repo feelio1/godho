@@ -96,10 +96,10 @@ async function confirmShopPayment({ uid, data }, { store, toss }) {
   return resultOf(orderId, order, payment);
 }
 
-async function confirmWithRetry(toss, args) {
+async function confirmWithRetry(toss, args, idempotencyKey) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      return await toss.confirm(args);
+      return await (idempotencyKey ? toss.confirm(args, idempotencyKey) : toss.confirm(args));
     } catch (e) {
       if (e instanceof TossApiError && e.code === 'ALREADY_PROCESSED_PAYMENT') return toss.getPayment(args.paymentKey);
       if (!(e instanceof TossNetworkError)) throw e;
@@ -113,13 +113,17 @@ async function confirmWithRetry(toss, args) {
  * 다시 조회해 그 결과로만 주문을 맞춘다. 같은 이벤트가 여러 번 와도 결과가 같다.
  * 돌려주는 값은 로그용 요약.
  */
-async function handleTossWebhook(body, { store, toss }) {
+async function handleTossWebhook(body, { store, toss, bookHandler }) {
   if (!body || body.eventType !== 'PAYMENT_STATUS_CHANGED' || !body.data) return { ignored: 'event' };
   const paymentKey = str(body.data.paymentKey);
   const orderIdHint = str(body.data.orderId, 64);
   if (!paymentKey && !orderIdHint) return { ignored: 'no-key' };
 
   const payment = paymentKey ? await toss.getPayment(paymentKey) : await toss.getPaymentByOrderId(orderIdHint);
+  // 그림일기 책 주문(9차, 주문 id가 book_으로 시작)은 book_orders에서 맞춘다.
+  if (String(payment.orderId || '').startsWith('book_')) {
+    return bookHandler ? bookHandler(payment) : { ignored: 'book' };
+  }
   const orderId = payment.orderId;
   const order = orderId ? await store.getOrder(orderId) : null;
   if (!order) return { ignored: 'no-order' };
@@ -230,6 +234,10 @@ async function expirePendingOrders({ store, now = () => new Date() }) {
 }
 
 module.exports = {
+  confirmWithRetry,
+  cancelWithRetry,
+  paymentFields,
+  toDate,
   confirmShopPayment,
   handleTossWebhook,
   cancelShopOrder,

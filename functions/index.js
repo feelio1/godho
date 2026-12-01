@@ -10,7 +10,9 @@ const { defineSecret } = require('firebase-functions/params');
 const functionsV1 = require('firebase-functions/v1');
 const logger = require('firebase-functions/logger');
 const { REGION, shopCallable } = require('./src/callable');
-const { firestoreStore } = require('./src/store');
+const { firestoreStore, bookStore } = require('./src/store');
+const { storageFiles } = require('./src/files');
+const books = require('./src/book_orders');
 const { createShopOrder } = require('./src/orders');
 const payments = require('./src/payments');
 const { tossClient } = require('./src/toss');
@@ -22,6 +24,10 @@ const toss = () => tossClient({ secretKey: TOSS_SECRET_KEY.value() });
 
 let cachedStore;
 const store = () => (cachedStore ||= firestoreStore());
+let cachedBookStore;
+const bstore = () => (cachedBookStore ||= bookStore());
+let cachedFiles;
+const files = () => (cachedFiles ||= storageFiles());
 
 /**
  * 쇼핑 주문을 서버가 만든다(8차 T-2) — 앱이 보낸 금액은 믿지 않고
@@ -65,7 +71,11 @@ exports.tossWebhook = onRequest({ region: REGION, secrets: [TOSS_SECRET_KEY] }, 
     return;
   }
   try {
-    const summary = await payments.handleTossWebhook(req.body, { store: store(), toss: toss() });
+    const summary = await payments.handleTossWebhook(req.body, {
+      store: store(),
+      toss: toss(),
+      bookHandler: (payment) => books.handleBookPayment(payment, { store: bstore() }),
+    });
     logger.info('tossWebhook', summary);
   } catch (e) {
     logger.error('tossWebhook 처리 실패', { error: e && (e.code || e.name) });
@@ -78,7 +88,9 @@ exports.expirePendingOrders = onSchedule(
   { region: REGION, schedule: '10 4 * * *', timeZone: 'Asia/Seoul' },
   async () => {
     const r = await payments.expirePendingOrders({ store: store() });
-    logger.info('expirePendingOrders', r);
+    // 그림일기 책 주문(9차): awaitingFile·pendingPayment 24시간 → expired + 인쇄 파일 삭제 + 쿠폰 예약 해제.
+    const book = await books.expireBookOrders({ store: bstore(), files: files() });
+    logger.info('expirePendingOrders', { ...r, books: book.expired });
   },
 );
 
@@ -92,8 +104,57 @@ exports.redactOrdersOnAccountDelete = functionsV1
   .auth.user()
   .onDelete(async (user) => {
     const r = await redactOrdersForDeletedUser(user.uid, { store: store() });
-    logger.info('redactOrdersOnAccountDelete', r);
+    // 그림일기 책 주문(9차)도 같은 방식으로 줄이고, 남은 인쇄 파일(book_print/{uid}/)은 바로 지운다.
+    const book = await books.redactBookOrdersForDeletedUser(user.uid, { store: bstore(), files: files() });
+    logger.info('redactOrdersOnAccountDelete', { ...r, books: book });
   });
+
+// ── 그림일기 책 주문(9차) ────────────────────────────────────────────────
+// 금액은 서버가 config/book_pricing으로 정하고, 스위치(config/book.enabled·orderEnabled + 가격표)를
+// 서버에서도 다시 확인한다. 앱은 book_orders에 직접 쓰지 않는다.
+
+/** 금액 미리 계산(화면 표시용, 문서·쿠폰 예약 없음). */
+exports.quoteBookOrder = shopCallable('quoteBookOrder', (request) =>
+  books.quoteBookOrder({ uid: request.auth && request.auth.uid, data: request.data }, { store: bstore() }),
+);
+
+/** 주문 만들기 → awaitingFile + 업로드 경로(book_print/{uid}/{orderId}/), 쿠폰 30분 예약. */
+exports.createBookOrder = shopCallable('createBookOrder', (request) =>
+  books.createBookOrder({ uid: request.auth && request.auth.uid, data: request.data }, { store: bstore() }),
+);
+
+/** 업로드 확인(PDF 쪽수를 서버가 직접 셈) → 금액 > 0 pendingPayment / 0원 paid(쿠폰). */
+exports.markBookFileUploaded = shopCallable(
+  'markBookFileUploaded',
+  (request) =>
+    books.markBookFileUploaded({ uid: request.auth && request.auth.uid, data: request.data }, { store: bstore(), files: files() }),
+  { memory: '2GiB', timeoutSeconds: 300 },
+);
+
+/** 책 결제 승인 — 쇼핑과 같은 검사, Idempotency-Key confirm-book-{orderId}. */
+exports.confirmBookPayment = shopCallable(
+  'confirmBookPayment',
+  (request) =>
+    books.confirmBookPayment({ uid: request.auth && request.auth.uid, data: request.data }, { store: bstore(), toss: toss() }),
+  { secrets: [TOSS_SECRET_KEY] },
+);
+
+/** 책 주문 취소 — paid(제작 시작 전)만, 쿠폰 주문은 결제 취소 없이 쿠폰 되돌림. */
+exports.cancelBookOrder = shopCallable(
+  'cancelBookOrder',
+  (request) =>
+    books.cancelBookOrder({ uid: request.auth && request.auth.uid, data: request.data }, { store: bstore(), toss: toss() }),
+  { secrets: [TOSS_SECRET_KEY] },
+);
+
+/** 인쇄 파일 지우기(매일 04:40 서울) — 배송 완료 30일 뒤, 취소·환불 7일 뒤(개인정보처리방침 3항). */
+exports.purgeBookPrintFiles = onSchedule(
+  { region: REGION, schedule: '40 4 * * *', timeZone: 'Asia/Seoul' },
+  async () => {
+    const r = await books.purgeBookPrintFiles({ store: bstore(), files: files() });
+    logger.info('purgeBookPrintFiles', r);
+  },
+);
 
 /**
  * 카카오 액세스 토큰 → Firebase Custom Token 교환 (펫클 2단계 지시서 1).

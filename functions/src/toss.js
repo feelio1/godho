@@ -46,8 +46,8 @@ function tossClient({ secretKey, fetchImpl = fetch, baseUrl = 'https://api.tossp
 
   const enc = encodeURIComponent;
   return {
-    confirm: ({ paymentKey, orderId, amount }) =>
-      call('POST', '/v1/payments/confirm', { paymentKey, orderId, amount }, `confirm-${orderId}`),
+    confirm: ({ paymentKey, orderId, amount }, idempotencyKey = `confirm-${orderId}`) =>
+      call('POST', '/v1/payments/confirm', { paymentKey, orderId, amount }, idempotencyKey),
     getPayment: (paymentKey) => call('GET', `/v1/payments/${enc(paymentKey)}`),
     getPaymentByOrderId: (orderId) => call('GET', `/v1/payments/orders/${enc(orderId)}`),
     cancel: (paymentKey, { cancelReason, cancelAmount }, idempotencyKey) =>
