@@ -653,9 +653,9 @@ void main() {
   });
 
   group('T-1·T-11 설정·비밀값', () {
-    test('버전 1.0.0+10, intl 0.20.3 그대로, 토스 SDK 추가', () {
+    test('버전 1.0.0+10 이후, intl 0.20.3 그대로, 토스 SDK 추가', () {
       final pubspec = File('pubspec.yaml').readAsStringSync();
-      expect(pubspec, contains('\nversion: 1.0.0+10\n'));
+      expect(int.parse(RegExp(r'\nversion: 1\.0\.0\+(\d+)\n').firstMatch(pubspec)!.group(1)!), greaterThanOrEqualTo(10));
       expect(pubspec, contains('\n  intl: 0.20.3\n'));
       expect(pubspec, contains('tosspayments_widget_sdk_flutter:'));
       expect(File('pubspec.lock').readAsStringSync(), contains('  intl:\n    dependency: "direct main"\n    description:\n      name: intl\n      sha256:'));

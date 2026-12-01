@@ -47,11 +47,13 @@ BookLayoutResult layoutBook(BookInput input, {BookSpec spec = BookSpec.a5}) {
     _addDiaryPages(spec, entry, pages);
   }
 
-  // 표지 + 일기 쪽 + 마지막 "함께한 날들" 쪽. 짝수·최소 쪽수가 되도록 그
-  // 앞에 메모 쪽을 넣는다.
+  // 표지 + 일기 쪽 + 마지막 "함께한 날들" 쪽. 최소 쪽수·제본 배수(무선 짝수, 중철 4의
+  // 배수 — 9차)가 되도록 그 앞에 메모 쪽을 넣는다. 넘치면 오류로 돌려주고 일기를 빼거나
+  // 자르지 않는다.
   var total = pages.length + 1;
   if (total < spec.minPages) total = spec.minPages;
-  if (total.isOdd) total++;
+  final multiple = spec.binding.pageMultiple;
+  if (total % multiple != 0) total += multiple - total % multiple;
   if (total > spec.maxPages) {
     return BookLayoutTooManyPages(pageCount: total, maxPages: spec.maxPages);
   }
