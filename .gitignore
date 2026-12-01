@@ -59,4 +59,6 @@ dart_defines*.json
 # 쇼핑 상품 가져오기 도구 — 서비스 계정 키·node 모듈은 절대 커밋하지 않는다
 serviceAccount*.json
 tool/shop_import/node_modules/
+functions/node_modules/
+tool/shop_admin/node_modules/
 tool/shop_import/package-lock.json

@@ -1,15 +1,16 @@
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
-const admin = require('firebase-admin');
+const { initializeApp } = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
 
-admin.initializeApp();
+initializeApp();
 
 /**
  * 카카오 액세스 토큰 → Firebase Custom Token 교환 (펫클 2단계 지시서 1).
  *
- * 배포 전제: 아직 배포하지 않았다(Blaze 요금제 미활성). 클라이언트
- * (lib/data/auth_repository.dart의 signInWithKakao)는 이 함수가 없다는
- * 전제로 항상 안전하게 "카카오 로그인 준비 중입니다"로 끝난다 — 이
- * 함수를 배포한 뒤에 클라이언트 쪽 연결을 마저 이어가면 된다.
+ * 배포 전제: 8차(1.0.0+10)부터 쇼핑 함수와 함께 배포된다. 클라이언트
+ * (lib/data/auth_repository.dart의 signInWithKakao)는 카카오 로그인
+ * 플래그(kEnableKakaoLogin = false)로 버튼이 숨어 있어 이 함수를 부르지
+ * 않는다 — 같이 배포돼도 영향이 없다. 리전은 처음 만든 그대로(기본값).
  *
  * 흐름: 클라이언트가 카카오 SDK(kakao_flutter_sdk_user)로 로그인해 얻은
  * accessToken을 넘기면, 카카오 사용자 정보 API로 그 토큰이 실제 유효한
@@ -38,7 +39,7 @@ exports.exchangeKakaoToken = onCall(async (request) => {
   const uid = `kakao:${kakaoUser.id}`;
   const account = kakaoUser.kakao_account || {};
 
-  const customToken = await admin.auth().createCustomToken(uid, {
+  const customToken = await getAuth().createCustomToken(uid, {
     provider: 'kakao',
   });
 

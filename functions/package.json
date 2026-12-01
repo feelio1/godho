@@ -1,20 +1,17 @@
 {
   "name": "petcli-functions",
-  "description": "펫클 Cloud Functions — 카카오 로그인 Firebase Custom Token 교환 (펫클 2단계 지시서 1). Blaze 요금제 미활성으로 아직 배포하지 않음.",
+  "description": "펫클 Cloud Functions — 쇼핑 주문·토스페이먼츠 결제 승인·취소·웹훅·만료(asia-northeast3, 2세대) + 카카오 로그인 토큰 교환(클라이언트 플래그로 꺼 둠). 배포·시크릿 설정은 README.md.",
   "private": true,
   "engines": {
-    "node": "20"
+    "node": "22"
   },
   "main": "index.js",
   "scripts": {
-    "lint": "eslint .",
+    "test": "node --test \"test/**/*.test.js\"",
     "deploy": "firebase deploy --only functions"
   },
   "dependencies": {
-    "firebase-admin": "^12.7.0",
-    "firebase-functions": "^5.1.1"
-  },
-  "devDependencies": {
-    "eslint": "^9.17.0"
+    "firebase-admin": "^14.5.1",
+    "firebase-functions": "^7.4.0"
   }
 }

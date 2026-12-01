@@ -9,5 +9,8 @@
     "ignore": [
       "**/.*"
     ]
+  },
+  "functions": {
+    "source": "functions"
   }
 }
