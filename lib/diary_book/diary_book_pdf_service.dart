@@ -15,7 +15,7 @@ import 'page_templates.dart';
 import 'render/book_pdf_renderer.dart';
 
 /// 생성 단계 — 사진 준비(다운로드·캐시 확인) → 쪽 그리기.
-enum DiaryBookPhase { photos, pages }
+enum DiaryBookPhase { photos, pages, printPages }
 
 class DiaryBookProgress {
   final DiaryBookPhase phase;
@@ -27,6 +27,7 @@ class DiaryBookProgress {
   String get message => switch (phase) {
         DiaryBookPhase.photos => '사진 준비 중 ($done/$total장)',
         DiaryBookPhase.pages => '그림일기 만드는 중 ($done/$total쪽)',
+        DiaryBookPhase.printPages => '인쇄용 파일 만드는 중 ($done/$total쪽)',
       };
 }
 
@@ -202,6 +203,9 @@ class DiaryBookRenderJob {
   /// 일기 한 장 보기·공유의 3:4 판(null이면 책처럼 판형 그대로).
   final DiaryPageCanvas? canvas;
 
+  /// 인쇄용 도련(mm, 9차) — 0이면 미리보기처럼 완성 크기.
+  final double printBleedMm;
+
   const DiaryBookRenderJob({
     required this.layout,
     required this.spec,
@@ -211,6 +215,7 @@ class DiaryBookRenderJob {
     this.pageNumbers = true,
     this.shareFooter,
     this.canvas,
+    this.printBleedMm = 0,
   });
 }
 
@@ -223,7 +228,9 @@ Future<void> renderDiaryBookInIsolate(DiaryBookRenderJob job, void Function(Diar
     await for (final message in port) {
       switch (message) {
         case ('progress', final int done, final int total):
-          onProgress?.call(DiaryBookProgress(DiaryBookPhase.pages, done, total));
+          onProgress?.call(
+            DiaryBookProgress(job.printBleedMm > 0 ? DiaryBookPhase.printPages : DiaryBookPhase.pages, done, total),
+          );
         case ('done', _, _):
           return;
         case ('error', final String error, _):
@@ -260,6 +267,7 @@ Future<void> _renderEntry((DiaryBookRenderJob, SendPort) args) async {
       pageNumbers: job.pageNumbers,
       shareFooter: job.shareFooter,
       canvas: job.canvas,
+      printBleedMm: job.printBleedMm,
     );
     final tmp = File('${job.outPath}.part');
     await tmp.writeAsBytes(bytes, flush: true);

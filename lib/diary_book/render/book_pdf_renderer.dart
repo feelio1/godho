@@ -176,7 +176,11 @@ HandJitter handJitter(int seed, int index) => HandJitter(
 const double _mm = PdfPageFormat.mm;
 
 /// 렌더러 버전 — 그리는 방식이 바뀌면 올려서 캐시된 미리보기를 무효화한다.
-const int kBookRendererVersion = 8;
+/// 9: 인쇄용 출력(도련·무선 표지 펼침면) 추가(9차).
+const int kBookRendererVersion = 9;
+
+/// 무선 표지 책등이 이 폭(mm)보다 좁으면 책등에 글자를 넣지 않는다.
+const double kSpineTextMinMm = 6;
 
 /// 공유 이미지 하단 표시 글자 크기(pt) — 쪽 안쪽 하단 여백(원고지 아래, 안전
 /// 영역 안, 쪽 번호 자리)에 작게.
@@ -194,6 +198,7 @@ Future<Uint8List> renderBookPdf(
   bool pageNumbers = true,
   String? shareFooter,
   DiaryPageCanvas? canvas,
+  double printBleedMm = 0,
 }) async {
   final hand = pw.Font.ttf(ByteData.sublistView(fonts.handwriting));
   final label = pw.Font.ttf(ByteData.sublistView(fonts.label));
@@ -208,8 +213,11 @@ Future<Uint8List> renderBookPdf(
   final doc = pw.Document(title: layout.pages.whereType<CoverPage>().firstOrNull?.title, creator: 'Petcli');
   // [canvas]가 있으면(일기 한 장 보기·공유, 6차 M-1) 모든 쪽을 3:4 판 크기로
   // 만든다 — 공책형 쪽은 판 가운데에 앉히고, 폴라로이드형·네컷형은 판 좌표 그대로.
+  // [printBleedMm] > 0이면 인쇄용(9차): 쪽 크기에 도련을 더하고(A5 → 154×216mm), 완성 크기로
+  // 그린 쪽을 도련만큼 안쪽에 앉힌 뒤 배경색을 도련까지 채운다 — 배치는 다시 계산하지 않는다.
+  final bleed = canvas == null ? printBleedMm : 0.0;
   final format = canvas == null
-      ? PdfPageFormat(spec.widthMm * _mm, spec.heightMm * _mm, marginAll: 0)
+      ? PdfPageFormat((spec.widthMm + bleed * 2) * _mm, (spec.heightMm + bleed * 2) * _mm, marginAll: 0)
       : PdfPageFormat(canvas.widthMm * _mm, canvas.heightMm * _mm, marginAll: 0);
   final total = layout.pages.length;
   for (final page in layout.pages) {
@@ -222,13 +230,55 @@ Future<Uint8List> renderBookPdf(
         // 실제 배치·그리기는 save() 때 쪽 순서대로 일어난다 — 진행 표시와
         // 사진 읽기를 여기서 해 사진을 한 번에 다 들고 있지 않게 한다.
         build: (context) {
-          final widget = r.onCanvas(page, canvas);
+          final widget = bleed > 0 && !isTemplatePage(page) ? r.withBleed(page, bleed) : r.onCanvas(page, canvas);
           onProgress?.call(page.pageNumber, total);
           return widget;
         },
       ),
     );
   }
+  return doc.save();
+}
+
+/// 무선 표지 펼침면 치수(mm) — 폭 = 도련 + 뒤표지 + 책등 + 앞표지 + 도련, 높이 = 도련 포함.
+({double widthMm, double heightMm, double spineX, double frontX}) coverSpreadGeometry(
+  BookSpec spec, {
+  required double bleedMm,
+  required double spineMm,
+}) {
+  final spineX = bleedMm + spec.widthMm;
+  return (
+    widthMm: bleedMm * 2 + spec.widthMm * 2 + spineMm,
+    heightMm: spec.heightMm + bleedMm * 2,
+    spineX: spineX,
+    frontX: spineX + spineMm,
+  );
+}
+
+/// 무선 표지 펼침면 PDF 한 장(9차 N-1).
+Future<Uint8List> renderBookCoverSpreadPdf(
+  CoverPage cover, {
+  required BookSpec spec,
+  required BookRenderFonts fonts,
+  required BookPhotoLoader loadPhoto,
+  required double spineMm,
+}) async {
+  final r = _Renderer(
+    spec: spec,
+    hand: pw.Font.ttf(ByteData.sublistView(fonts.handwriting)),
+    label: pw.Font.ttf(ByteData.sublistView(fonts.label)),
+    loadPhoto: loadPhoto,
+    pageNumbers: false,
+  );
+  final g = coverSpreadGeometry(spec, bleedMm: spec.bleedMm, spineMm: spineMm);
+  final doc = pw.Document(title: cover.title, creator: 'Petcli');
+  doc.addPage(
+    pw.Page(
+      pageFormat: PdfPageFormat(g.widthMm * _mm, g.heightMm * _mm, marginAll: 0),
+      margin: pw.EdgeInsets.zero,
+      build: (context) => r.coverSpread(cover, bleedMm: spec.bleedMm, spineMm: spineMm),
+    ),
+  );
   return doc.save();
 }
 
@@ -374,6 +424,80 @@ class _Renderer {
         ),
       ],
     );
+  }
+
+  /// 인쇄용 쪽(9차) — 완성 크기 쪽을 도련만큼 안쪽에 두고, 배경색(표지 네이비, 내지 크림)을
+  /// 도련까지 채운다.
+  pw.Widget withBleed(BookPage page, double bleedMm) {
+    final w = spec.widthMm + bleedMm * 2;
+    final h = spec.heightMm + bleedMm * 2;
+    final background = page is CoverPage ? BookPalette.navy : BookPalette.cream;
+    return pw.Stack(
+      fit: pw.StackFit.expand,
+      children: [
+        pw.CustomPaint(
+          size: PdfPoint(w * _mm, h * _mm),
+          painter: (g, size) => _MmCanvas(g, h).fillRect(MmRect(0, 0, w, h), background),
+        ),
+        pw.Positioned(
+          left: bleedMm * _mm,
+          top: bleedMm * _mm,
+          child: pw.SizedBox(width: spec.widthMm * _mm, height: spec.heightMm * _mm, child: this.page(page)),
+        ),
+      ],
+    );
+  }
+
+  /// 무선 표지 펼침면(9차) — 왼쪽부터 도련 · 뒤표지(크림 바탕만) · 책등(네이비) · 앞표지 · 도련.
+  /// 앞표지는 책의 표지 쪽 그대로 그리고, 네이비 배경을 도련·책등까지 잇는다. 책등이
+  /// [kSpineTextMinMm]보다 좁으면 글자를 넣지 않는다. 뒤표지에는 펫클·바코드·가격을 넣지 않는다.
+  pw.Widget coverSpread(CoverPage cover, {required double bleedMm, required double spineMm}) {
+    final g = coverSpreadGeometry(spec, bleedMm: bleedMm, spineMm: spineMm);
+    final children = <pw.Widget>[
+      pw.CustomPaint(
+        size: PdfPoint(g.widthMm * _mm, g.heightMm * _mm),
+        painter: (graphics, size) {
+          final c = _MmCanvas(graphics, g.heightMm);
+          c.fillRect(MmRect(0, 0, g.spineX, g.heightMm), BookPalette.cream);
+          c.fillRect(MmRect(g.spineX, 0, g.widthMm - g.spineX, g.heightMm), BookPalette.navy);
+        },
+      ),
+      pw.Positioned(
+        left: g.frontX * _mm,
+        top: bleedMm * _mm,
+        child: pw.SizedBox(width: spec.widthMm * _mm, height: spec.heightMm * _mm, child: page(cover)),
+      ),
+    ];
+    if (spineMm >= kSpineTextMinMm && cover.title.isNotEmpty) {
+      final textHeightMm = spec.heightMm - spec.safeMm * 2;
+      children.add(
+        pw.Positioned(
+          left: g.spineX * _mm,
+          top: (bleedMm + spec.safeMm) * _mm,
+          child: pw.SizedBox(
+            width: spineMm * _mm,
+            height: textHeightMm * _mm,
+            child: pw.Center(
+              // rotateBox는 자식에게 제약을 돌리지 않고 그대로 넘긴다 — 세로로 눕힐 글 상자가
+              // 책등 폭에 눌리지 않게 제약을 풀어 준다.
+              child: pw.Transform.rotateBox(
+                angle: -math.pi / 2,
+                unconstrained: true,
+                child: pw.SizedBox(
+                  width: textHeightMm * _mm,
+                  height: spineMm * _mm,
+                  child: pw.FittedBox(
+                    fit: pw.BoxFit.scaleDown,
+                    child: pw.Text(cover.title, style: _hand(spineMm * _mm * 0.6, BookPalette.cream)),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return pw.Stack(fit: pw.StackFit.expand, children: children);
   }
 
   pw.Widget page(BookPage page) {

@@ -6,6 +6,9 @@ import 'package:petcliniccheck/diary_book/book_input.dart';
 import 'package:petcliniccheck/diary_book/book_layout.dart';
 import 'package:petcliniccheck/diary_book/book_layout_engine.dart';
 import 'package:petcliniccheck/diary_book/book_spec.dart';
+import 'package:petcliniccheck/diary_book/book_print_settings.dart';
+import 'package:petcliniccheck/diary_book/render/book_pdf_renderer.dart';
+import 'package:pdf/pdf.dart';
 
 BookDiaryEntry _entry(int i) => BookDiaryEntry(
       id: 'd$i',
@@ -70,6 +73,69 @@ void main() {
       final both = layoutBook(_input(119), spec: BookSpec.a5.withBinding(BookBinding.perfect));
       expect(both, isA<BookLayoutTooManyPages>());
       expect((both as BookLayoutTooManyPages).maxPages, 120);
+    });
+  });
+
+  group('9차 V-2 인쇄용 PDF', () {
+    BookRenderFonts fonts() => BookRenderFonts(
+          handwriting: File('assets/fonts/nanum_pen_script/NanumPenScript-Regular.ttf').readAsBytesSync(),
+          label: File('assets/fonts/IBMPlexSansKR-Regular.ttf').readAsBytesSync(),
+        );
+
+    /// PDF의 쪽 크기(mm) 목록.
+    List<(double, double)> mediaBoxesMm(List<int> pdf) => [
+          for (final m in RegExp(r'/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]').allMatches(String.fromCharCodes(pdf)))
+            (double.parse(m.group(1)!) / PdfPageFormat.mm, double.parse(m.group(2)!) / PdfPageFormat.mm),
+        ];
+
+    BookLayout layoutOf(int diaries, BookBinding binding) =>
+        (layoutBook(_input(diaries), spec: BookSpec.a5.withBinding(binding)) as BookLayoutOk).layout;
+
+    test('렌더러 버전을 올렸다(인쇄용 출력 추가)', () => expect(kBookRendererVersion, greaterThanOrEqualTo(9)));
+
+    test('interior.pdf: 도련 포함 154×216mm, 쪽 수 = 주문 쪽수(표지 포함), 미리보기는 148×210 그대로', () async {
+      final layout = layoutOf(5, BookBinding.saddle); // 1 + 5 + 1 = 7 → 8쪽
+      final spec = BookSpec.a5.withBinding(BookBinding.saddle);
+      final print = await renderBookPdf(layout, spec: spec, fonts: fonts(), loadPhoto: (_) => null, printBleedMm: spec.bleedMm);
+      final boxes = mediaBoxesMm(print);
+      expect(boxes, hasLength(layout.pageCount));
+      expect(layout.pageCount, 8);
+      for (final (w, h) in boxes) {
+        expect(w, closeTo(154, 0.05));
+        expect(h, closeTo(216, 0.05));
+      }
+      final preview = await renderBookPdf(layout, spec: spec, fonts: fonts(), loadPhoto: (_) => null);
+      for (final (w, h) in mediaBoxesMm(preview)) {
+        expect(w, closeTo(148, 0.05));
+        expect(h, closeTo(210, 0.05));
+      }
+    });
+
+    test('무선 cover.pdf: 펼침면 폭 = 도련 3 + 뒤표지 148 + 책등 + 앞표지 148 + 도련 3, 높이 216', () async {
+      final spec = BookSpec.a5.withBinding(BookBinding.perfect);
+      final layout = layoutOf(38, BookBinding.perfect); // 40쪽
+      // 책등 계산은 설정값으로(숫자를 앱에 박지 않는다) — 테스트 값.
+      const settings = BookPrintSettings(spineMmPerPage: 0.1, spineMmBase: 1);
+      final spine = settings.spineMm(layout.pageCount)!;
+      expect(spine, closeTo(0.1 * 40 + 1, 1e-9));
+      final cover = layout.pages.whereType<CoverPage>().first;
+      final pdf = await renderBookCoverSpreadPdf(cover, spec: spec, fonts: fonts(), loadPhoto: (_) => null, spineMm: spine);
+      final boxes = mediaBoxesMm(pdf);
+      expect(boxes, hasLength(1));
+      expect(boxes.single.$1, closeTo(3 + 148 + spine + 148 + 3, 0.05));
+      expect(boxes.single.$2, closeTo(216, 0.05));
+      final g = coverSpreadGeometry(spec, bleedMm: 3, spineMm: spine);
+      expect(g.spineX, 151);
+      expect(g.frontX, closeTo(151 + spine, 1e-9));
+      expect(kSpineTextMinMm, 6);
+    });
+
+    test('표지 파일이 필요한지 — 무선은 늘, 중철은 별도 표지 설정일 때만, 책등 설정 없으면 null', () {
+      const none = BookPrintSettings();
+      expect(none.needsCover(BookBinding.perfect), isTrue);
+      expect(none.needsCover(BookBinding.saddle), isFalse);
+      expect(const BookPrintSettings(saddleSeparateCover: true).needsCover(BookBinding.saddle), isTrue);
+      expect(none.spineMm(40), isNull);
     });
   });
 }

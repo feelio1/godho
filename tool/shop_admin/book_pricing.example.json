@@ -1,0 +1,26 @@
+{
+  "currency": "KRW",
+  "shippingFee": 3500,
+  "remoteExtraFee": 3000,
+  "leadTimeText": "보통 영업일 기준 3~5일 안에 출발해요",
+  "bindings": {
+    "saddle": {
+      "enabled": true,
+      "label": "그림일기 공책",
+      "printer": "booktory",
+      "tiers": [{ "maxPages": 40, "price": 25900 }, { "maxPages": 64, "price": 28900 }],
+      "extraCopyPrice": 9900
+    },
+    "perfect": {
+      "enabled": true,
+      "label": "그림일기 책",
+      "printer": "wowpress",
+      "tiers": [{ "maxPages": 40, "price": 37900 }, { "maxPages": 80, "price": 56900 }, { "maxPages": 120, "price": 76900 }],
+      "extraCopyPrice": null
+    }
+  },
+  "print": {
+    "saddle": { "separateCover": false },
+    "perfect": { "spineMmPerPage": 0.06, "spineMmBase": 0.5 }
+  }
+}
