@@ -40,3 +40,40 @@ $env:TOSS_SECRET_KEY = "(상점관리자에서 복사)"
   (`firebase deploy --only firestore:indexes`).
 
 테스트: `node --test "tool/shop_admin/test/**/*.test.js"`
+
+---
+
+## 그림일기 책 주문 (9차)
+
+인쇄는 운영자가 한다 — 중철은 북토리(한국학술정보(주)), 무선은 와우프레스(와우프레스(주)). 인쇄소 사이트 자동 주문·
+개인정보 자동 전송은 하지 않는다. 같은 환경 변수(`GOOGLE_APPLICATION_CREDENTIALS`, 환불 때 `TOSS_SECRET_KEY`)를 쓰고,
+인쇄 파일 내려받기는 기본 버킷(`<프로젝트 id>.firebasestorage.app`, 다르면 `FIREBASE_STORAGE_BUCKET`)에서 한다.
+
+### 하루 순서
+
+1. 새 주문 확인: `node tool/shop_admin/admin.js book list paid`
+2. 발주 정보: `node tool/shop_admin/admin.js book show <id>` (받는 분·주소·연락처·제본·쪽수·권수·인쇄소)
+3. 인쇄 파일 받기: `node tool/shop_admin/admin.js book download <id> [폴더]` → `interior.pdf`(무선은 `cover.pdf`도)
+4. 인쇄소 사이트에 주문 — **수령지 = 고객 주소**(book show의 주소)
+5. `node tool/shop_admin/admin.js book printing <id>` (고객 앱에 "제작 중", 이때부터 고객이 직접 취소할 수 없다)
+6. 송장 받으면 `node tool/shop_admin/admin.js book ship <id> <택배사> <송장번호>`
+7. 배송 완료 `node tool/shop_admin/admin.js book deliver <id>` (30일 뒤 인쇄 파일 자동 삭제)
+
+| 명령 | 하는 일 |
+|---|---|
+| `book list [status]` | 최근 책 주문 50건(받는 분 이름 가운데 가림) |
+| `book show <id>` | 발주용 전체 정보 |
+| `book download <id> [dir]` | Storage에서 interior/cover PDF 내려받기 |
+| `book printing <id>` | `paid → printing` |
+| `book ship <id> <carrier> <trackingNo>` | `printing·reprint → shipped` + 송장 |
+| `book deliver <id>` | `shipped → delivered` |
+| `book reprint <id> "사유"` | `shipped·delivered → reprint`(불량·파손·잘못된 배송 재제작 — 다시 보내면 `book ship`) |
+| `book refund <id> [amount] --reason "사유"` | 토스 취소(부분 가능) → `refunded`. 쿠폰 주문은 결제 취소 없이 상태만 |
+| `coupon-create --binding saddle --max-pages 64 --expires 2027-03-31 --count 3 --note "메모"` | 무료 제작권 쿠폰 만들기 → 코드 목록 출력(대문자·숫자 10자리, 0/O/1/I 없음) |
+| `coupon-list` / `coupon-show <code>` | 쿠폰 목록(미사용·예약 중·사용됨) / 한 장 |
+| `book-pricing-set <json>` | `config/book_pricing` 쓰기(형식 검사 후 — 틀리면 쓰지 않는다) |
+
+- 상태는 정해진 순서로만, 트랜잭션으로 바꾼다.
+- 가격표 형식은 `book_pricing.example.json`(숫자는 예시 — 배송비·책등 값은 인쇄소 확인 뒤 고친다). 형식이 틀리거나 문서가
+  없으면 앱의 [책으로 주문하기]가 닫힌다.
+- `book list <status>`는 `firestore.indexes.json`의 book_orders(status, createdAt) 색인을 쓴다.

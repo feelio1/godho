@@ -30,10 +30,10 @@
 - 지도: **카카오맵 SDK**(kakao_map_sdk) — "병원" 탭의 지도 보기 전용. 네이티브 지도 생명주기 호출(클러스터링·줌 상수, SDK 초기화 순서)은 함부로 바꾸지 않는다 — 과거 초기화 실패가 앱 전체를 막은 적이 있어, 키가 없거나 네이티브 초기화가 실패해도 그 탭만 "준비 중" 안내로 대체하고 앱은 정상 동작해야 한다(`lib/main.dart`, `kakaoMapSdkInitialized`). 지도 화면 자체의 "선택된 구로 필터하지 말 것" 같은 화면별 주석도 그대로 지킨다.
 - 인증: **Firebase Auth**. 현재 실제로 켜져 있는 로그인 수단은 **구글·이메일/비밀번호 + 게스트**, 그리고 **iOS에서만 애플**(`kEnableAppleLogin = true`, 버튼은 `showAppleSignIn(defaultTargetPlatform)` — 안드로이드는 플래그와 무관하게 숨김)이다. 카카오 로그인은 코드·버튼까지 이미 구현돼 있지만 `lib/config/feature_flags.dart`의 `kEnableKakaoLogin` 플래그로 숨겨 둔 v1 범위 밖 기능이다 — 다시 켤 일이 있으면 플래그만 바꾸면 되므로(iOS는 `LSApplicationQueriesSchemes`에 카카오 스킴도 더한다), 이 코드를 지우거나 "안 쓰는 코드"로 취급해 정리하지 않는다.
 - 데이터베이스: **Firestore**(계정·일기·쇼핑·설정 스위치 등 로그인 이후 데이터 전부). 리전은 **asia-northeast3**로 콘솔에 설정돼 있다 — 새 컬렉션을 추가할 때 다른 리전을 가정하지 않는다.
-- 파일 저장: **Firebase Storage** — 일기 사진(`diary_photos/{uid}/{diaryId}/{photoId}.jpg` 원본 + `_t.jpg` 썸네일), 반려동물 사진(`pet_photos/{uid}/{petId}.jpg`).
+- 파일 저장: **Firebase Storage** — 일기 사진(`diary_photos/{uid}/{diaryId}/{photoId}.jpg` 원본 + `_t.jpg` 썸네일), 반려동물 사진(`pet_photos/{uid}/{petId}.jpg`), 그림일기 책 인쇄 파일(`book_print/{uid}/{orderId}/interior.pdf`·`cover.pdf`, 9차 — 배송 완료 30일 뒤 서버가 삭제).
 - 로컬 저장(SharedPreferences, 계정·서버 무관): 관심 병원 id 배열, 일기 알림 설정, 일기 작성 임시저장, 일기 사진 업로드 대기열.
 - **Android 15 edge-to-edge**(7차 S-6): targetSdk 36이라 Android 15+는 시스템이 화면을 끝까지 그린다. `MainActivity`는 `FlutterActivity`(ComponentActivity 아님)라 `enableEdgeToEdge()`를 넣지 않았다 — 하단 고정 버튼·배너·시트·끝까지 스크롤하는 목록은 `SafeArea` 또는 `MediaQuery.paddingOf(context).bottom`으로 제스처 막대를 피한다(새 화면도 같이). 앱 코드는 `setStatusBarColor`/`setNavigationBarColor`를 쓰지 않는다.
-- **Cloud Functions**(`functions/`, Node 22, `firebase-functions` 7·`firebase-admin` 14, 새 함수는 2세대·`asia-northeast3`): 쇼핑 주문·결제 승인·취소·웹훅·만료(위 "쇼핑 런타임 스위치" 절). 테스트는 `cd functions && npm test`(`node --test`, 무거운 의존성 없음).
+- **Cloud Functions**(`functions/`, Node 22, `firebase-functions` 7·`firebase-admin` 14·`pdf-lib`, 새 함수는 2세대·`asia-northeast3`): 쇼핑 주문·결제 승인·취소·웹훅·만료("쇼핑 런타임 스위치" 절), 그림일기 책 주문("그림일기 책 주문" 절). 테스트는 `cd functions && npm test`(`node --test`, 무거운 의존성 없음).
 - 병원·진료비 데이터는 여전히 Firestore를 쓰지 않는다: 정적 JSON 번들(`assets/hospitals.json`, `assets/fees.json`)을 앱 시작 시 로드해 메모리에서 검색·필터한다.
 
 ## 데이터 번들 스키마 (assets/hospitals.json)
@@ -78,7 +78,7 @@
   - 함수(전부 2세대·`asia-northeast3`, Node 22, `functions/README.md`): `createShopOrder`·`confirmShopPayment`(주인·상태·금액이 틀리면 토스를 부르지 않음, `Idempotency-Key: confirm-{orderId}`, 응답 없으면 1회 재시도 후 결제 조회)·`cancelShopOrder`(`paid`만, 전액, `cancel-{orderId}`)·`requestOrderCancel`(준비 시작 이후 → `cancelRequested`) + `tossWebhook`(본문을 믿지 않고 결제를 다시 조회해 맞춤, 멱등, 항상 200) + `expirePendingOrders`(매일, 24시간 지난 `pendingPayment` → `expired`) + `redactOrdersOnAccountDelete`(1세대 Auth 삭제 트리거). 시크릿은 `TOSS_SECRET_KEY`(Secret Manager, `firebase functions:secrets:set`) — 앱·저장소·로그 어디에도 두지 않는다. 함수 로그엔 주문 id·상태·이유만. 앱은 `cloud_functions` 패키지 없이 callable 프로토콜을 `http`로 부른다(`lib/shop/data/shop_functions.dart`).
   - 가상계좌는 쓰지 않는다(입금 대기·입금 웹훅 필요) — 운영자가 상점관리자 결제수단에서 끄고, 혹시 `WAITING_FOR_DEPOSIT`이 와도 승인 처리하지 않고 "입금 대기"로만 알린다.
   - 주문 상태: `pendingPayment → paid → preparing → shipped → delivered`, 취소 `cancelRequested`·`cancelled`, 환불 `refunded`, 만료 `expired`(알 수 없는 값은 `pendingPayment` — 목록에서 빠지는 안전한 기본값). 주문 내역은 `pendingPayment`·`expired`를 빼고, 배지는 진행 중 = 네이비·끝남 = 회색(빨강·주황 없음). 상세: `paid`만 [주문 취소], `preparing` 이후는 [취소·반품 문의](판매자 고객센터 + 취소 요청), 송장 있으면 [배송 조회], 영수증 주소 있으면 [영수증 보기].
-  - 운영자 관리 도구 `tool/shop_admin/`(PC에서 실행, `functions/`의 firebase-admin 재사용, 서비스 계정은 저장소 밖 + `GOOGLE_APPLICATION_CREDENTIALS`, 환불은 `TOSS_SECRET_KEY` 환경 변수): `list`·`show`·`prepare`·`ship`·`deliver`·`refund` — 상태는 정해진 순서로만.
+  - 운영자 관리 도구 `tool/shop_admin/`(PC에서 실행, `functions/`의 firebase-admin 재사용, 서비스 계정은 저장소 밖 + `GOOGLE_APPLICATION_CREDENTIALS`, 환불은 `TOSS_SECRET_KEY` 환경 변수): `list`·`show`·`prepare`·`ship`·`deliver`·`refund`(책·쿠폰·책 가격표 명령은 "그림일기 책 주문" 절) — 상태는 정해진 순서로만.
   - 주소 검색(T-7): 카카오 로컬 주소 검색(`KAKAO_REST_KEY`, 새 패키지 없음) → 우편번호·기본 주소 채움, 키 없음·실패면 직접 입력. 검색어·결과는 저장하지 않는다. 우편번호가 비면 결제 버튼 비활성.
   - 회원 탈퇴: 주문 문서는 지우지 않는다(전자상거래법 계약·결제 기록 5년). 진행 중 주문이 있으면 탈퇴 전에 "진행 중인 주문이 있어요. 배송이 끝난 뒤 탈퇴할 수 있어요"로 멈추고, 탈퇴 뒤 서버가 배송이 끝난 주문의 배송지만 줄인다(이름 가운데 가림·전화 뒤 4자리·주소 시군구까지).
   - 주문서 두 번째 필수 체크는 "배송을 위한 개인정보 처리 위탁 안내 (상품 공급업체·택배사)" — [보기]는 개인정보처리방침 5항의 공급업체·택배사 줄과 같은 내용.
@@ -86,10 +86,10 @@
 - `tags: ["discontinuing"]`(재고 소진 후 판매 종료 예정): 상품 상세에서만 회색 칩 "재고 소진 시 판매 종료"로 알린다 — 카드에는 표시하지 않고, 빨강·주황이나 "마감 임박" 같은 압박 문구를 쓰지 않는다.
 - 스토어 홈 카테고리 칩은 상품이 1개 이상 있는 카테고리만 보인다(옷 `apparel`은 간식 다음).
 
-## 그림일기(일기책) — 1단계: PDF 미리보기 + 일기 한 장 보기·공유(1.0.0+5), 양식 1차(1.0.0+7)
-- 일기를 어린이 그림일기 공책처럼 꾸민 **PDF를 앱 안에서 직접 만들고**, 미리보기는 그 PDF를 그대로 보여준다(미리보기 = 나중에 인쇄할 파일, 렌더러 하나). 인쇄 주문·결제·가격 표시·AI 문장 생성은 **아직 없다**(미리보기의 [책으로 주문하기]는 비활성 + "곧 주문할 수 있어요"). 책 전체 PDF 저장·공유는 아직 없다. 일기 한 편의 그림일기 장 이미지 공유만 있다(공유 이미지에만 하단 '펫클로 만든 그림일기').
+## 그림일기(일기책) — PDF 미리보기 + 일기 한 장 보기·공유(1.0.0+5), 양식(1.0.0+7), 책 주문(1.0.0+11)
+- 일기를 어린이 그림일기 공책처럼 꾸민 **PDF를 앱 안에서 직접 만들고**, 미리보기는 그 PDF를 그대로 보여준다(미리보기 = 인쇄할 파일과 같은 렌더러). 책 주문은 9차(1.0.0+11, 아래 "책 주문" 절) — 주문이 닫혀 있으면 미리보기의 [책으로 주문하기]는 비활성 + "곧 주문할 수 있어요". AI 문장 생성·책 PDF 저장·공유·PDF 판매(디지털 상품)는 없다. 일기 한 편의 그림일기 장 이미지 공유만 있다(공유 이미지에만 하단 '펫클로 만든 그림일기').
 - **스위치(fail-closed, 쇼핑과 같은 패턴)**: 빌드 플래그 `kEnableDiaryBookCode` + Firestore `config/book.enabled` → `diaryBookEnabledProvider`/`diaryBookVisibleProvider`(`lib/diary_book/providers/diary_book_switch.dart`). `enabled == true`일 때만 열리고, 문서 없음·필드 없음·오류·오프라인·로딩 중은 닫힘 — 닫히면 진입점(우리 아이 탭 일기 보기 상단 "그림일기 만들기", 내 정보 "내 그림일기")이 전부 숨는다.
-- **판형은 파라미터**: `BookSpec { widthMm, heightMm, bleedMm, safeMm, minPages, maxPages, minPhotoDpi }`, 기본 A5 세로 148×210mm·재단 3mm·안전 10mm·4~120쪽·150dpi(인쇄업체 규격이 정해지면 숫자만 바꾼다). 미리보기 PDF는 재단 여백 없이 완성 크기로 만든다(인쇄용은 다음 단계).
+- **판형은 파라미터**: `BookSpec { widthMm, heightMm, bleedMm, safeMm, minPages, maxPages, minPhotoDpi }`, 기본 A5 세로 148×210mm·재단 3mm·안전 10mm·4~120쪽·150dpi(인쇄업체 규격이 정해지면 숫자만 바꾼다). 미리보기 PDF는 재단 여백 없이 완성 크기로 만든다(인쇄용은 도련 3mm를 더한다 — "그림일기 책 주문" 절).
 - **레이아웃 엔진**(`lib/diary_book/` 최상위 파일들)은 Flutter·Firebase에 의존하지 않는 순수 Dart다 — `Diary` 모델을 직접 보지 않고 `diary_book_source.dart`가 `BookInput`으로 옮겨 담는다. 렌더러(`render/book_pdf_renderer.dart`)는 엔진이 정한 mm 좌표를 그대로 그리기만 하고 배치를 다시 계산하지 않는다.
   - 원고지 12칸, 한 칸 한 글자(공백 = 빈 칸, 줄바꿈 반영, 영문·숫자 연속은 2자까지 한 칸, 첫 줄 들여쓰기 없음). 넘치면 다음 쪽에 원고지만 이어서("(이어서)" + 날짜).
   - 사진 1~5장 배치(가운데 기준 cover로 잘라냄), 0장이면 그림 칸 대신 원고지 줄 증가. 6장 이상 옛 일기는 앞 5장만 쓰고 일기 원본은 건드리지 않는다.
@@ -100,7 +100,7 @@
 - **마스코트(장구름)는 책에 자동으로 넣지 않는다**(사용자의 책).
 - **강아지 한마디(AI) 자리는 비활성**: 말풍선 구조(`DogSpeechSlot`)와 고지 문구 상수(`kDogSpeechAiNotice`)만 있고 `kDogSpeechEnabled = false`로 렌더하지 않는다. 켤 때는 그 고지 문구를 반드시 함께 보여준다.
 - 폰트: 손글씨 **나눔손글씨 펜**(Nanum Pen Script, SIL OFL 1.1 — `assets/fonts/nanum_pen_script/`에 `OFL.txt` 동봉, 폰트와 함께 배포해야 한다), 칸 제목 라벨은 IBM Plex Sans KR. 날씨 아이콘·테두리·원고지는 벡터 도형으로 직접 그리고 이모지 글꼴은 쓰지 않는다.
-- 생성: 쓰이는 사진만 순차 준비(올라간 사진은 이미지 디스크 캐시 재사용, 업로드 대기 중은 로컬 파일), 그리기는 별도 isolate(`renderDiaryBookInIsolate`)에서 "그림일기 만드는 중 (n/m쪽)". 결과는 **앱 캐시 폴더**(`diary_book_preview/`)에 임시 저장 — 같은 내용(일기 글·사진·제목·표지·판형·렌더러 버전 해시)이면 재사용, 새로 만들면 이전 파일 삭제, **로그아웃·회원 탈퇴 시 전부 삭제**(`clearDiaryBookCache`). 그리는 방식이 바뀌면 `kBookRendererVersion`을 올린다.
+- 생성: 쓰이는 사진만 순차 준비(올라간 사진은 이미지 디스크 캐시 재사용, 업로드 대기 중은 로컬 파일), 그리기는 별도 isolate(`renderDiaryBookInIsolate`)에서 "그림일기 만드는 중 (n/m쪽)". 결과는 **앱 캐시 폴더**(`diary_book_preview/`)에 임시 저장 — 같은 내용(일기 글·사진·제목·표지·판형·렌더러 버전 해시)이면 재사용, 새로 만들면 이전 파일 삭제, **로그아웃·회원 탈퇴 시 전부 삭제**(`clearDiaryBookCache`). 그리는 방식이 바뀌면 `kBookRendererVersion`을 올린다(지금 9 — 9차 도련·표지 펼침면).
 - 일기는 **읽기만** 한다 — 기존 월 단위 조회를 달마다 불러 모으며, 일기·사진 원본을 고치거나 사진을 다시 올리지 않는다.
 - **일기 한 장 보기**(4차 K-1·K-2): 엔진 `layoutSingleDiary(entry, spec)`가 책과 같은 규칙으로 일기 쪽·"(이어서)" 쪽만 배치(표지·메모·함께한 날들·쪽 번호 없음). `DiaryPageImageService`가 isolate 렌더 → `printing` 래스터(화면 110dpi, 공유 1080×1440 — 3:4판)로 PNG를 만들어 앱 캐시 `diary_page_preview/`에 내용 해시로 재사용하고, `clearDiaryBookCache`가 로그아웃·탈퇴 때 함께 지운다. 일기 상세 [그림일기 장으로 보기] → `DiaryPageScreen`(워터마크 없음).
 - **공유**(K-4): `shareDiaryPage` — 버튼을 눌렀을 때만 `share_plus`로, 지금 보고 있는 양식으로, `adSuppressionProvider.during()`으로 감싼다. 날씨 칸 선택 동그라미는 네이비. 공유 이미지(1080×1440, 아래 "양식")에만 안쪽 하단(공책형은 쪽 안 원고지 아래 쪽 번호 자리, 폴라로이드·네컷은 판 안전 영역 안 맨 아래)에 "펫클로 만든 그림일기"를 작고 옅게(공책·폴라로이드는 textSecondary 60%를 종이색에 섞은 색, 네컷은 네이비 위 옅은 네이비, `renderBookPdf(shareFooter:)`) 넣고, 화면 보기·책 PDF·책 미리보기에는 넣지 않는다.
@@ -120,6 +120,20 @@
 - **주문 오픈 알림 신청**(K-7): 책 미리보기의 토글이 `users/{uid}.bookOrderInterest = {on, updatedAt}`만 기록(푸시·이메일 없음, 탈퇴 시 users 문서와 함께 삭제). (K-8 온보딩 그림일기 줄은 7차 S-1에서 온보딩 3줄과 함께 빠졌고, 스위치에 따른 그림일기 문구는 시작 고르기 카드가 맡는다.)
 - 위 표시·버튼은 전부 `diaryBookVisibleProvider`(fail-closed)를 따른다 — 닫히면 일기 기능은 이전과 똑같다.
 - 미리보기 화면에만 워터마크 오버레이(하단 '미리보기 · 인쇄본에는 표시되지 않아요' + 가운데 옅은 대각선 '미리보기')와 110dpi 래스터 상한 — PDF(인쇄 파일)에는 그리지 않는다. 캡처 차단(FLAG_SECURE)은 하지 않는다.
+
+## 그림일기 책 주문 (9차, 1.0.0+11)
+- **흐름**: 미리보기 [책으로 주문하기](로그인 `requireLogin()`) → `BookOrderScreen`(`AppOpenAdSuppressor`): 제본 고르기(중철 "그림일기 공책 · 중철 — 가볍게 펼쳐 보는 공책" / 무선 "그림일기 책 · 무선 — 책꽂이에 꽂는 책", 카드마다 이 일기의 그 제본 쪽수·서버 가격, 고른 카드 네이비 테두리, 못 고르면 회색 + 이유) → 같은 책 한 권 더(최대 5, `extraCopyPrice`가 null이면 숨김) → 배송지(쇼핑 주문서와 같은 `ShippingAddressForm`) → 쿠폰(서버 확인 결과만) → 금액(`AppTextStyles.mono`, 취소선·할인율 없음) → 필수 동의 2개(주문 제작 상품 청약철회 제한 / 인쇄·배송 처리 위탁 — 개인정보처리방침 5항 인쇄 업체·택배사 줄과 같은 내용) → [{금액}원 결제하기](0원이면 "무료 제작권으로 주문하기"). 압박·이벤트 홍보 문구 없음.
+- **인쇄는 운영자가**: 중철 = 북토리(한국학술정보(주)), 무선 = 와우프레스(와우프레스(주)). 운영자가 관리 도구로 인쇄용 PDF를 받아 인쇄소 사이트에 주문하고 수령지를 고객 주소로 적는다 — 인쇄소 자동 연동·스크래핑·개인정보 자동 전송은 만들지 않는다.
+- **스위치(fail-closed)**: `config/book.enabled == true` + `config/book.orderEnabled == true` + `config/book_pricing`을 읽어 형식이 맞을 때만(`bookOrderOpenProvider`) — 하나라도 없음·false·오류·로딩이면 지금처럼 비활성 + "곧 주문할 수 있어요"와 주문 알림 신청 토글(K-7, 주문이 열리면 숨김). 결제는 8차 `paymentGatewayProvider` 규칙 그대로(결제 스위치 하나로 쇼핑·책 둘 다), 쿠폰으로 0원이면 결제를 부르지 않아 결제 스위치와 무관. 함수도 스위치를 다시 확인한다(`order-closed`).
+- **제본·쪽수**(엔진, `BookSpec.binding`): 중철 4의 배수·64쪽까지, 무선 짝수·120쪽까지(미리보기 기본값은 무선 그대로). 모자라면 메모 쪽, 넘치면 오류 — 일기를 빼거나 자르지 않고 주문 화면에서 그 제본만 회색 "64쪽까지(120쪽까지) 만들 수 있어요", 둘 다 넘으면 "기간을 나눠서 만들어 주세요".
+- **인쇄용 PDF**(`DiaryBookPrintService`, isolate, "인쇄용 파일 만드는 중 (n/m쪽)"): 미리보기와 같은 레이아웃·렌더러(배치를 다시 계산하지 않는다) + 도련 3mm(154×216mm, 배경색을 도련까지), 워터마크 없음(미리보기 화면 오버레이일 뿐), 사진 원본(2048px). `interior.pdf` = 레이아웃 전체 쪽(표지 포함, 주문 쪽수 그대로 — 무선은 앞표지 그림이 첫 내지 쪽), 무선은 `cover.pdf` 펼침면(도련 + 뒤표지 크림만 + 책등 + 앞표지 + 도련, 책등 = `print.perfect.spineMmPerPage × 쪽수 + spineMmBase`, 6mm 미만이면 책등 글자 없음), 중철 `print.saddle.separateCover`면 앞표지 따로. 업로드 전 임시본은 앱 캐시 `book_print/` — 업로드 뒤·로그아웃·탈퇴 때 삭제. 견본 인쇄 PDF는 `tool/diary_sample/make_print_samples.dart`.
+- **가격은 앱에 박지 않는다**: `config/book_pricing`(운영자가 `tool/shop_admin` `book-pricing-set`으로) — 쪽수에 맞는 첫 구간 가격, 한 권 더, 배송비 주문당 1회, 제주·도서 `remoteExtraFee` 1회(8차와 같은 판정), `leadTimeText`(완료 화면, 없으면 문장 빼기). 서버 `functions/src/book_pricing.js` = 앱 `lib/diary_book/order/book_pricing.dart`(화면용) — 공용 픽스처 `functions/test/fixtures/book_pricing_cases.json`. 형식이 틀리면 주문 닫힘. 예시 숫자를 코드·테스트에 상수로 박지 않는다.
+- **쿠폰** `book_coupons/{code}`(무료 제작권, 대문자·숫자 10자리, 0/O/1/I 없음, 클라이언트 읽기·쓰기 전면 거부): 책 1권 값(+`includesShipping`이면 배송비·도서 추가)을 뺀다, 한 권 더는 결제. 주문 만들 때 트랜잭션으로 30분 예약, 사용 확정은 결제 승인·0원 확정 때, 취소하면 되돌림, 만료되면 예약 해제. 조건을 넘으면(제본·쪽수) 적용하지 않고 이유만(차액 결제 없음).
+- **서버**(2세대·asia-northeast3): `quoteBookOrder`·`createBookOrder`(→ `awaitingFile` + 업로드 경로 `book_print/{uid}/{orderId}/`)·`markBookFileUploaded`(pdf-lib로 interior 쪽수를 서버가 셈 → `pendingPayment` 또는 0원 `paid`(`paidBy: coupon`))·`confirmBookPayment`(`confirm-book-{id}`)·`cancelBookOrder`(`paid`만, `cancel-book-{id}`) + `purgeBookPrintFiles`(배송 완료 30일·취소·환불 7일, `filesPurgedAt`), `tossWebhook`(`book_` 주문 id는 book_orders), `expirePendingOrders`(책 `awaitingFile`·`pendingPayment` 24시간 → `expired` + 파일 삭제 + 쿠폰 예약 해제), 탈퇴 트리거(책 배송지 줄이기 + `book_print/{uid}/` 즉시 삭제). 앱은 인쇄 파일을 Storage에 올리고(백오프 6회, 실패면 "다시 시도") `markBookFileUploaded`를 부른다.
+- **주문 데이터** `book_orders/{id}`(본인 읽기만, 클라이언트 create·update·delete 금지 — 쇼핑 `orders`와 같게): 상태 `awaitingFile → pendingPayment → paid → printing → shipped → delivered`, 그 밖 `cancelled`·`refunded`·`expired`·`reprint`, 알 수 없는 값은 `pendingPayment`. Storage `book_print/{uid}/{orderId}/`: 본인·그 주문이 `awaitingFile`일 때만·PDF·200MB 이하 쓰기, 읽기 본인.
+- **주문 내역**(내 정보 > 내 그림일기 > 책 주문 내역, 쇼핑과 따로): `awaitingFile`·`pendingPayment`·`expired` 숨김, 배지 네이비 = 진행 중(제작 준비 중·제작 중·배송 중·다시 만드는 중) / 회색 = 끝남. 상세: 표지 썸네일(미리보기 캐시), `paid`일 때만 [주문 취소]("제작 전이라 전액 취소돼요"), 그 뒤로는 [불량·파손 문의](메일, 주문 번호 자동). 진행 중 책 주문이 있으면 회원 탈퇴를 쇼핑과 같은 문구로 멈춘다.
+- **관리 도구** `tool/shop_admin/`: `book list|show|download|printing|ship|deliver|reprint|refund`, `coupon-create|coupon-list|coupon-show`, `book-pricing-set` — 상태는 정해진 순서로만.
+- 공유할 때 `config/event.hashtag`가 있으면 클립보드에 복사 + 회색 스낵바 "해시태그를 복사했어요"(없으면 그대로, 팝업·자동 게시 없음). 사용자 책에 마스코트·"펫클"을 더하지 않는다(마지막 쪽 한 줄 그대로).
 
 ## 일기 사진 파이프라인
 - 원본: 네이티브 압축(`flutter_image_compress`)으로 **긴 변 2048px, JPEG 품질 82**. 썸네일: **긴 변 480px, 품질 75**. 둘 다 EXIF 제거(위치 정보 포함). 긴 변 계산은 짧은 변 기준으로 동작하는 네이티브 압축기의 실제 동작을 보정한 값이라, `minWidth`/`minHeight`에 긴 변 값을 그대로 넣지 않는다(`lib/diary/diary_photo_processor.dart`의 `targetDiaryPhotoSize`).
@@ -163,7 +177,7 @@
   - 병원과 무관한 화면(내 정보, 쇼핑 등)의 스크롤 목록 끝 인라인 배너.
   - 앱 오프닝 광고: 기존 `AppOpenAdGate`/`AppOpenAdManager` 규칙 유지 — 콜드 스타트에는 띄우지 않고, 백그라운드 복귀 시에만 쿨다운(4시간)을 지나야 뜬다. 진행 중인 흐름 위에는 뜨지 않는다(`lib/ads/app_open_ad_gate.dart`의 `shouldTryAppOpenAd`):
     - 메인 탭 화면(MainShell)의 라우트가 최상단일 때만 시도한다. 그 위에 다른 화면·시트·다이얼로그가 떠 있으면 이번 복귀는 건너뛰고, 광고가 안 떴으니 쿨다운도 소모하지 않는다.
-    - `adSuppressionProvider`(`lib/ads/app_open_ad_suppression.dart`) 카운터가 0보다 크면 건너뛴다. 화면은 `AppOpenAdSuppressor`로 감싸 마운트 동안 올리고 dispose에서 반드시 내리며, 화면이 아닌 흐름은 `during()`(try/finally)로 감싼다. 현재 적용: 일기 작성·수정, 진료기록·예약 입력, 반려동물 추가·수정, 로그인·회원가입(이메일·나이/성별·반려동물 단계), 쇼핑 주문서, 사진 선택·카메라, 회원 탈퇴 흐름, 그림일기 장 공유(`shareDiaryPage`), iOS 추적 허용(ATT) 요청, 시작 고르기("무엇부터 해 볼까요?"), 쇼핑 결제(결제위젯 화면 전체 + 결제 요청 중 `during()` — 카드사 앱으로 나갔다 오는 구간). 새 입력·결제 흐름을 만들면 여기에 추가한다.
+    - `adSuppressionProvider`(`lib/ads/app_open_ad_suppression.dart`) 카운터가 0보다 크면 건너뛴다. 화면은 `AppOpenAdSuppressor`로 감싸 마운트 동안 올리고 dispose에서 반드시 내리며, 화면이 아닌 흐름은 `during()`(try/finally)로 감싼다. 현재 적용: 일기 작성·수정, 진료기록·예약 입력, 반려동물 추가·수정, 로그인·회원가입(이메일·나이/성별·반려동물 단계), 쇼핑 주문서, 사진 선택·카메라, 회원 탈퇴 흐름, 그림일기 장 공유(`shareDiaryPage`), iOS 추적 허용(ATT) 요청, 시작 고르기("무엇부터 해 볼까요?"), 쇼핑 결제(결제위젯 화면 전체 + 결제 요청 중 `during()` — 카드사 앱으로 나갔다 오는 구간), 그림일기 책 주문서·책 결제(같은 결제위젯). 새 입력·결제 흐름을 만들면 여기에 추가한다.
     - 건너뛴 경우에도 지난 예약 확인 시트가 기다리는 흐름 종료 신호(`appOpenAdFlowSettledProvider`)는 올린다.
     - 실제 백그라운드(hidden/paused)를 거친 복귀만 센다 — 위치 권한 창 같은 시스템 창은 앱을 inactive까지만 보내므로 복귀가 아니다. 앱 실행 후 첫 복귀는 건너뛰고, 억제가 풀린 지 2초(`AppOpenAdSuppression.releaseGrace`) 안의 복귀도 건너뛴다(권한·사진 선택 결과가 복귀 알림보다 먼저 끝나는 경우). 위치 권한 요청(`LocationNotifier.requestAndFetch`)은 `during()`으로 감싸 있다.
   - 금지(그대로): 검색창 위, 병원 데이터 카드 안·사이·바로 인접, 병원 상세의 데이터 영역에는 광고·제휴 카드를 넣지 않는다.
