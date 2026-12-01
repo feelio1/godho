@@ -630,7 +630,11 @@ void main() {
       );
       final a = await render();
       final b = await render();
-      String strip(Uint8List pdf) => String.fromCharCodes(pdf).replaceAll(RegExp(r'/ID\s*\[[^\]]*\]'), '');
+      // /ID와 생성 시각(/CreationDate — pdf 패키지가 DateTime.now()로 넣는다)은 그릴 때마다 달라질 수
+      // 있어 빼고 비교한다(두 번 그리는 사이 초가 바뀌면 가끔 실패하던 원인).
+      String strip(Uint8List pdf) => String.fromCharCodes(pdf)
+          .replaceAll(RegExp(r'/ID\s*\[[^\]]*\]'), '')
+          .replaceAll(RegExp(r'/(CreationDate|ModDate)\s*\([^)]*\)'), '');
       expect(strip(a), strip(b));
     });
 
