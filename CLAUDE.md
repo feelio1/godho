@@ -33,6 +33,7 @@
 - 파일 저장: **Firebase Storage** — 일기 사진(`diary_photos/{uid}/{diaryId}/{photoId}.jpg` 원본 + `_t.jpg` 썸네일), 반려동물 사진(`pet_photos/{uid}/{petId}.jpg`).
 - 로컬 저장(SharedPreferences, 계정·서버 무관): 관심 병원 id 배열, 일기 알림 설정, 일기 작성 임시저장, 일기 사진 업로드 대기열.
 - **Android 15 edge-to-edge**(7차 S-6): targetSdk 36이라 Android 15+는 시스템이 화면을 끝까지 그린다. `MainActivity`는 `FlutterActivity`(ComponentActivity 아님)라 `enableEdgeToEdge()`를 넣지 않았다 — 하단 고정 버튼·배너·시트·끝까지 스크롤하는 목록은 `SafeArea` 또는 `MediaQuery.paddingOf(context).bottom`으로 제스처 막대를 피한다(새 화면도 같이). 앱 코드는 `setStatusBarColor`/`setNavigationBarColor`를 쓰지 않는다.
+- **Cloud Functions**(`functions/`, Node 22, `firebase-functions` 7·`firebase-admin` 14, 새 함수는 2세대·`asia-northeast3`): 쇼핑 주문·결제 승인·취소·웹훅·만료(위 "쇼핑 런타임 스위치" 절). 테스트는 `cd functions && npm test`(`node --test`, 무거운 의존성 없음).
 - 병원·진료비 데이터는 여전히 Firestore를 쓰지 않는다: 정적 JSON 번들(`assets/hospitals.json`, `assets/fees.json`)을 앱 시작 시 로드해 메모리에서 검색·필터한다.
 
 ## 데이터 번들 스키마 (assets/hospitals.json)
@@ -70,6 +71,17 @@
 - `supplier_items`(공급사 원가·링크)는 **관리자 전용** — `firestore.rules`에서 클라이언트 읽기·쓰기를 전면 거부하고, 앱 코드는 이 컬렉션을 참조하지 않는다(원가를 앱에 노출하지 않는다).
 - 상품 등록·갱신은 `tool/shop_import/`로 한다(수집 → `build_catalog.py` → `import_to_firestore.js`, 사용자가 PC에서 실행). 가격 규칙·상품정보제공고시 원본은 그 폴더 README. 정가 취소선·할인율 연출은 하지 않는다(`price`만 쓴다).
 - 따로 배송(`shippingClass: bulky`, 배변판·켄넬 등): 서로 다른 상품 1종마다 `ShippingPolicy.bulkyFee`(4,000원)를 무료배송 기준과 무관하게 더하고, 무료배송(`freeOver`) 판정은 일반 상품 소계만으로 한다. 제주 추가 배송비는 판매자 묶음당 1회(단순화, `lib/shop/pricing.dart`).
+- **결제(8차, 1.0.0+10) — 토스페이먼츠 결제위젯. 금액은 서버가 정하고 승인도 서버가 한다**(앱이 보낸 금액은 믿지 않는다).
+  - 결제 스위치(fail-closed, `shopPaymentSwitchProvider`): Firestore `config/shop.paymentEnabled == true`일 때만 결제가 열린다 — 문서·필드 없음·오류·로딩은 닫힘. 운영자가 토스 승인 뒤 앱 업데이트 없이 연다. `paymentGatewayProvider`는 ① `TOSS_CLIENT_KEY` 있음 ② `paymentEnabled` ③ Firebase 초기화 ④ 릴리스 빌드에 테스트 키(`test_`)면 `config/shop.allowTestKey == true`일 때만 — 넷 다 참이고 로그인했을 때만 `TossPaymentGateway`, 아니면 null → 주문서 "결제 준비 중이에요"(`shouldOpenPayment`, `lib/shop/payment/payment_gateway.dart`). 테스트 키 결제 화면엔 회색 칩 "테스트 결제 · 실제로 청구되지 않아요".
+  - 흐름: 주문서 → `createShopOrder`(서버가 products·sellers를 다시 읽어 계산, `orders/{id}` `pendingPayment` 생성) → 서버 금액이 화면 합계와 다르면 담담한 확인("가격이 바뀌어 {금액}원이에요…") → `TossPaymentScreen`(결제수단·약관·하단 "{금액}원 결제하기", `customerKey` = uid의 SHA-256 앞 40자, 이름·이메일은 넣지 않음) → 성공이면 `confirmShopPayment` → 장바구니에서 산 줄만 빼고 주문 완료 화면. 사용자 취소·실패는 "청구된 금액은 없어요" + 회색 코드(토스 메시지를 그대로 쓰지 않는다, `payment_messages.dart`), 주문서에 남는다. **앱은 `orders`에 직접 쓰지 않는다**(`firestore.rules`: 클라이언트 create·update·delete 금지).
+  - 서버 가격 계산(`functions/src/pricing.js`)은 `lib/shop/pricing.dart`를 그대로 옮긴 것 — 공용 픽스처 `functions/test/fixtures/pricing_cases.json`을 Dart·JS 테스트가 같이 읽는다. 가격 규칙을 바꾸면 두 구현과 픽스처를 같이 고친다. 서버는 살 수 없는 줄(품절·비공개·옵션 품절·옵션 누락·최소 수량 미달)이 있으면 주문을 거부한다. 제주 판정은 양쪽 다 `address1`에 "제주" 또는 우편번호 63으로 시작.
+  - 함수(전부 2세대·`asia-northeast3`, Node 22, `functions/README.md`): `createShopOrder`·`confirmShopPayment`(주인·상태·금액이 틀리면 토스를 부르지 않음, `Idempotency-Key: confirm-{orderId}`, 응답 없으면 1회 재시도 후 결제 조회)·`cancelShopOrder`(`paid`만, 전액, `cancel-{orderId}`)·`requestOrderCancel`(준비 시작 이후 → `cancelRequested`) + `tossWebhook`(본문을 믿지 않고 결제를 다시 조회해 맞춤, 멱등, 항상 200) + `expirePendingOrders`(매일, 24시간 지난 `pendingPayment` → `expired`) + `redactOrdersOnAccountDelete`(1세대 Auth 삭제 트리거). 시크릿은 `TOSS_SECRET_KEY`(Secret Manager, `firebase functions:secrets:set`) — 앱·저장소·로그 어디에도 두지 않는다. 함수 로그엔 주문 id·상태·이유만. 앱은 `cloud_functions` 패키지 없이 callable 프로토콜을 `http`로 부른다(`lib/shop/data/shop_functions.dart`).
+  - 가상계좌는 쓰지 않는다(입금 대기·입금 웹훅 필요) — 운영자가 상점관리자 결제수단에서 끄고, 혹시 `WAITING_FOR_DEPOSIT`이 와도 승인 처리하지 않고 "입금 대기"로만 알린다.
+  - 주문 상태: `pendingPayment → paid → preparing → shipped → delivered`, 취소 `cancelRequested`·`cancelled`, 환불 `refunded`, 만료 `expired`(알 수 없는 값은 `pendingPayment` — 목록에서 빠지는 안전한 기본값). 주문 내역은 `pendingPayment`·`expired`를 빼고, 배지는 진행 중 = 네이비·끝남 = 회색(빨강·주황 없음). 상세: `paid`만 [주문 취소], `preparing` 이후는 [취소·반품 문의](판매자 고객센터 + 취소 요청), 송장 있으면 [배송 조회], 영수증 주소 있으면 [영수증 보기].
+  - 운영자 관리 도구 `tool/shop_admin/`(PC에서 실행, `functions/`의 firebase-admin 재사용, 서비스 계정은 저장소 밖 + `GOOGLE_APPLICATION_CREDENTIALS`, 환불은 `TOSS_SECRET_KEY` 환경 변수): `list`·`show`·`prepare`·`ship`·`deliver`·`refund` — 상태는 정해진 순서로만.
+  - 주소 검색(T-7): 카카오 로컬 주소 검색(`KAKAO_REST_KEY`, 새 패키지 없음) → 우편번호·기본 주소 채움, 키 없음·실패면 직접 입력. 검색어·결과는 저장하지 않는다. 우편번호가 비면 결제 버튼 비활성.
+  - 회원 탈퇴: 주문 문서는 지우지 않는다(전자상거래법 계약·결제 기록 5년). 진행 중 주문이 있으면 탈퇴 전에 "진행 중인 주문이 있어요. 배송이 끝난 뒤 탈퇴할 수 있어요"로 멈추고, 탈퇴 뒤 서버가 배송이 끝난 주문의 배송지만 줄인다(이름 가운데 가림·전화 뒤 4자리·주소 시군구까지).
+  - 주문서 두 번째 필수 체크는 "배송을 위한 개인정보 처리 위탁 안내 (상품 공급업체·택배사)" — [보기]는 개인정보처리방침 5항의 공급업체·택배사 줄과 같은 내용.
 - `minQty`: 최소 주문 수량 — 상세·장바구니 수량은 그 아래로 줄일 수 없고, 모자란 줄은 결제 대상에서 빠진다.
 - `tags: ["discontinuing"]`(재고 소진 후 판매 종료 예정): 상품 상세에서만 회색 칩 "재고 소진 시 판매 종료"로 알린다 — 카드에는 표시하지 않고, 빨강·주황이나 "마감 임박" 같은 압박 문구를 쓰지 않는다.
 - 스토어 홈 카테고리 칩은 상품이 1개 이상 있는 카테고리만 보인다(옷 `apparel`은 간식 다음).
@@ -121,6 +133,7 @@
 
 ## 빌드/환경 변수 (--dart-define)
 - `KAKAO_NATIVE_KEY`, `KAKAO_REST_KEY`(지도 SDK·역지오코딩), `ADMOB_BANNER_UNIT_ID`, `ADMOB_APP_OPEN_UNIT_ID`(안드로이드), `ADMOB_BANNER_UNIT_ID_IOS`, `ADMOB_APP_OPEN_UNIT_ID_IOS`(iOS — 플랫폼마다 자기 값만 쓰고 없으면 그 플랫폼의 테스트 ID, `lib/config/admob_config.dart`). 값이 없으면 각각 "준비 중" 대체 화면 또는 구글 공개 테스트 광고 ID로 안전하게 대체된다 — 키 누락이 빌드·실행 자체를 막아선 안 된다.
+- `TOSS_CLIENT_KEY`(토스페이먼츠 결제위젯 클라이언트 키, `lib/config/toss_config.dart`) — 없으면 빈 문자열이고 결제는 "결제 준비 중이에요"로 막힌다. 테스트 키(`test_gck_…`) 빌드는 폰 설치용으로만, 스토어 빌드엔 반드시 라이브 키(릴리스 빌드의 테스트 키는 `config/shop.allowTestKey` 없이는 결제가 열리지 않는다). 시크릿 키는 앱에 두지 않는다(서버 `TOSS_SECRET_KEY`).
 - `ADMOB_APP_ID`는 dart-define이 아니라 `android/secrets.properties`(로컬 전용, 커밋 금지)에서 네이티브 매니페스트로 주입한다. iOS 네이티브 값은 `ios/Flutter/Secrets.xcconfig`(아래 "iOS" 절).
 
 ## iOS (1.0.0+6 — 맥 없이 Codemagic → TestFlight)
@@ -139,8 +152,8 @@
 ## 작업 규칙
 - 모든 커밋은 브랜치 **`claude/new-session-b97g5o`** 에만 쌓는다. 다른 브랜치로 푸시하지 않는다.
 - `intl`은 **0.20.3 고정** — `pubspec.yaml`을 건드리는 모든 작업에서 이 줄이 그대로인지 확인한다.
-- 커밋 전에 항상 `flutter analyze` 0건, `flutter test` 전부 통과를 확인한다.
-- 다음은 절대 커밋하지 않는다: `android/key.properties`, `*.jks`/`*.keystore`, `android/secrets.properties`, `google-services.json`, `GoogleService-Info.plist`, `ios/Flutter/Secrets.xcconfig`, App Store Connect API 키(`*.p8`)·인증서(`*.p12`)·프로비저닝 프로필(`*.mobileprovision`), 그 안의 키 값을 코드·커밋 메시지에 평문으로 남기는 것. (`android/app/google-services.json`, `ios/Runner/GoogleService-Info.plist`, `ios/Flutter/Secrets.xcconfig`, `*.p8`/`*.p12`/`*.mobileprovision`은 루트 `.gitignore`의 무시 목록에 등록됨 — 저장소에 존재하지 않으며, 다른 경로에 두게 되면 그 경로도 무시 목록에 추가할 것.)
+- 커밋 전에 항상 `flutter analyze` 0건, `flutter test` 전부 통과를 확인한다. `functions/`나 `tool/shop_admin/`을 고치면 `npm test`(functions)·`node --test`(shop_admin)도 통과시킨다.
+- 다음은 절대 커밋하지 않는다: `android/key.properties`, `*.jks`/`*.keystore`, `android/secrets.properties`, `google-services.json`, `GoogleService-Info.plist`, `ios/Flutter/Secrets.xcconfig`, App Store Connect API 키(`*.p8`)·인증서(`*.p12`)·프로비저닝 프로필(`*.mobileprovision`), Firebase 서비스 계정 JSON·토스 시크릿 키, 그 안의 키 값을 코드·커밋 메시지에 평문으로 남기는 것. (`android/app/google-services.json`, `ios/Runner/GoogleService-Info.plist`, `ios/Flutter/Secrets.xcconfig`, `*.p8`/`*.p12`/`*.mobileprovision`은 루트 `.gitignore`의 무시 목록에 등록됨 — 저장소에 존재하지 않으며, 다른 경로에 두게 되면 그 경로도 무시 목록에 추가할 것.)
 
 ## 하지 말 것
 - 사용자 리뷰·제보·평점·커뮤니티 기능, 앱 자체 병원 평점/별점.
@@ -150,7 +163,7 @@
   - 병원과 무관한 화면(내 정보, 쇼핑 등)의 스크롤 목록 끝 인라인 배너.
   - 앱 오프닝 광고: 기존 `AppOpenAdGate`/`AppOpenAdManager` 규칙 유지 — 콜드 스타트에는 띄우지 않고, 백그라운드 복귀 시에만 쿨다운(4시간)을 지나야 뜬다. 진행 중인 흐름 위에는 뜨지 않는다(`lib/ads/app_open_ad_gate.dart`의 `shouldTryAppOpenAd`):
     - 메인 탭 화면(MainShell)의 라우트가 최상단일 때만 시도한다. 그 위에 다른 화면·시트·다이얼로그가 떠 있으면 이번 복귀는 건너뛰고, 광고가 안 떴으니 쿨다운도 소모하지 않는다.
-    - `adSuppressionProvider`(`lib/ads/app_open_ad_suppression.dart`) 카운터가 0보다 크면 건너뛴다. 화면은 `AppOpenAdSuppressor`로 감싸 마운트 동안 올리고 dispose에서 반드시 내리며, 화면이 아닌 흐름은 `during()`(try/finally)로 감싼다. 현재 적용: 일기 작성·수정, 진료기록·예약 입력, 반려동물 추가·수정, 로그인·회원가입(이메일·나이/성별·반려동물 단계), 쇼핑 주문서, 사진 선택·카메라, 회원 탈퇴 흐름, 그림일기 장 공유(`shareDiaryPage`), iOS 추적 허용(ATT) 요청, 시작 고르기("무엇부터 해 볼까요?"). 새 입력·결제 흐름을 만들면 여기에 추가한다.
+    - `adSuppressionProvider`(`lib/ads/app_open_ad_suppression.dart`) 카운터가 0보다 크면 건너뛴다. 화면은 `AppOpenAdSuppressor`로 감싸 마운트 동안 올리고 dispose에서 반드시 내리며, 화면이 아닌 흐름은 `during()`(try/finally)로 감싼다. 현재 적용: 일기 작성·수정, 진료기록·예약 입력, 반려동물 추가·수정, 로그인·회원가입(이메일·나이/성별·반려동물 단계), 쇼핑 주문서, 사진 선택·카메라, 회원 탈퇴 흐름, 그림일기 장 공유(`shareDiaryPage`), iOS 추적 허용(ATT) 요청, 시작 고르기("무엇부터 해 볼까요?"), 쇼핑 결제(결제위젯 화면 전체 + 결제 요청 중 `during()` — 카드사 앱으로 나갔다 오는 구간). 새 입력·결제 흐름을 만들면 여기에 추가한다.
     - 건너뛴 경우에도 지난 예약 확인 시트가 기다리는 흐름 종료 신호(`appOpenAdFlowSettledProvider`)는 올린다.
     - 실제 백그라운드(hidden/paused)를 거친 복귀만 센다 — 위치 권한 창 같은 시스템 창은 앱을 inactive까지만 보내므로 복귀가 아니다. 앱 실행 후 첫 복귀는 건너뛰고, 억제가 풀린 지 2초(`AppOpenAdSuppression.releaseGrace`) 안의 복귀도 건너뛴다(권한·사진 선택 결과가 복귀 알림보다 먼저 끝나는 경우). 위치 권한 요청(`LocationNotifier.requestAndFetch`)은 `during()`으로 감싸 있다.
   - 금지(그대로): 검색창 위, 병원 데이터 카드 안·사이·바로 인접, 병원 상세의 데이터 영역에는 광고·제휴 카드를 넣지 않는다.

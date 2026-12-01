@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:fake_cloud_firestore/fake_cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -647,6 +648,32 @@ void main() {
         throwsA(isA<ShopFunctionsException>().having((e) => e.reason, 'reason', 'min-qty').having((e) => e.code, 'code', 'FAILED_PRECONDITION')),
       );
       expect(() => parseCallableResponse(500, 'oops'), throwsA(isA<ShopFunctionsException>()));
+    });
+  });
+
+  group('T-1·T-11 설정·비밀값', () {
+    test('버전 1.0.0+10, intl 0.20.3 그대로, 토스 SDK 추가', () {
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+      expect(pubspec, contains('\nversion: 1.0.0+10\n'));
+      expect(pubspec, contains('\n  intl: 0.20.3\n'));
+      expect(pubspec, contains('tosspayments_widget_sdk_flutter:'));
+      expect(File('pubspec.lock').readAsStringSync(), contains('  intl:\n    dependency: "direct main"\n    description:\n      name: intl\n      sha256:'));
+    });
+
+    test('앱 코드에 토스 시크릿 키가 없다(클라이언트 키는 dart-define으로만)', () {
+      for (final f in Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))) {
+        final src = f.readAsStringSync();
+        expect(RegExp(r'(test|live)_(g?sk)_[A-Za-z0-9]').hasMatch(src), isFalse, reason: f.path);
+        expect(RegExp(r'(test|live)_g?ck_[A-Za-z0-9]{6,}').hasMatch(src), isFalse, reason: f.path);
+      }
+      expect(File('lib/config/toss_config.dart').readAsStringSync(), contains("String.fromEnvironment('TOSS_CLIENT_KEY'"));
+    });
+
+    test('orders: 클라이언트 create·update·delete 금지, 읽기는 본인만', () {
+      final rules = File('firestore.rules').readAsStringSync();
+      final orders = rules.substring(rules.indexOf('match /orders/{orderId}'));
+      expect(orders, contains('allow read: if request.auth != null && resource.data.uid == request.auth.uid;'));
+      expect(orders, contains('allow create, update, delete: if false;'));
     });
   });
 }
