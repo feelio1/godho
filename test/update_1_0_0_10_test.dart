@@ -412,9 +412,10 @@ void main() {
       expect(find.textContaining('제3자 제공'), findsNothing);
       await tester.tap(find.text('보기').last);
       await tester.pumpAndSettle();
-      expect(find.textContaining('받는 곳: 주문 상품의 공급업체, 택배사'), findsOneWidget);
-      expect(find.textContaining('전달 항목'), findsOneWidget);
-      expect(find.textContaining('목적: 상품 발송과 배송'), findsOneWidget);
+      // 개인정보처리방침 5항(처리 위탁)의 공급업체·택배사 줄과 같은 내용.
+      expect(find.textContaining('받는 곳: 상품 공급업체, 공급업체가 지정한 택배사'), findsOneWidget);
+      expect(find.textContaining('전달 항목: 받는 분 이름·연락처·주소·배송 메모·주문 상품 정보'), findsOneWidget);
+      expect(find.textContaining('목적: 주문 상품의 포장·발송(위탁배송), 교환·반품 처리, 상품 배송'), findsOneWidget);
     });
   });
 

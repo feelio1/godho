@@ -476,10 +476,9 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
 /// 주문서 두 번째 필수 체크(8차 T-12) — 개인정보처리방침 5항과 같은 내용.
 const String kShippingConsentTitle = '배송을 위한 개인정보 처리 위탁 안내 (상품 공급업체·택배사)';
 const String kShippingConsentBody =
-    '받는 곳: 주문 상품의 공급업체, 택배사\n'
-    '전달 항목: 받는 사람 이름·연락처·주소·배송 메모, 주문 상품·옵션·수량\n'
-    '목적: 상품 발송과 배송\n'
-    '보유 기간: 위탁 목적을 마치면 파기(관계 법령이 정한 보관 기간은 그에 따름)';
+    '받는 곳: 상품 공급업체, 공급업체가 지정한 택배사\n'
+    '전달 항목: 받는 분 이름·연락처·주소·배송 메모·주문 상품 정보\n'
+    '목적: 주문 상품의 포장·발송(위탁배송), 교환·반품 처리, 상품 배송';
 
 const _memoNone = '선택 안 함';
 const _memoDirect = '직접 입력';
