@@ -11,9 +11,10 @@ rules_version = '2';
 // 런타임 스위치(읽기 공개, 쓰기는 콘솔/관리자 전용이라 클라이언트 쓰기는
 // 항상 거부). sellers/products는 각각 active/active·soldout 상태일 때만
 // 읽을 수 있고, 쓰기는 클라이언트에서 하지 않는다(상품 등록·갱신은
-// tool/shop_import의 관리자 전용 도구). orders는 본인 것만 읽고, 생성은 본인 uid +
-// status: pendingPayment로만 가능하며, 생성 뒤 상태 변경·삭제는 전부
-// 막는다(결제 승인·배송 처리 등은 서버/관리자 몫 — 지시서 0).
+// tool/shop_import의 관리자 전용 도구). orders는 본인 것만 읽고, 생성·변경·삭제는
+// 클라이언트에서 전부 막는다 — 8차(1.0.0+10)부터 주문은 서버(Cloud Functions
+// createShopOrder)가 가격을 다시 계산해 만들고, 결제 승인·취소·배송 처리도 서버/
+// 관리자 몫이다.
 // 직판형 전환: 판매자 = 아깽이상점(sellers/aggaeng), supplier_items(공급사
 // 원가·링크)는 관리자(Admin SDK) 전용 — 클라이언트 읽기·쓰기 모두 거부.
 service cloud.firestore {
@@ -64,10 +65,7 @@ service cloud.firestore {
 
     match /orders/{orderId} {
       allow read: if request.auth != null && resource.data.uid == request.auth.uid;
-      allow create: if request.auth != null
-                    && request.resource.data.uid == request.auth.uid
-                    && request.resource.data.status == 'pendingPayment';
-      allow update, delete: if false;
+      allow create, update, delete: if false;
     }
   }
 }

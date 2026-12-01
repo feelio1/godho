@@ -62,6 +62,11 @@ function firestoreStore(db = getFirestore()) {
       });
     },
 
+    async findOrderIdsByUid(uid) {
+      const snap = await orders.where('uid', '==', uid).get();
+      return snap.docs.map((d) => d.id);
+    },
+
     async findOrderIdsByStatusBefore(status, before, limit = 300) {
       const snap = await orders.where('status', '==', status).where('createdAt', '<', before).limit(limit).get();
       return snap.docs.map((d) => d.id);

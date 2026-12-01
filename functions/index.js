@@ -4,9 +4,21 @@ const { getAuth } = require('firebase-admin/auth');
 
 initializeApp();
 
-const { shopCallable } = require('./src/callable');
+const { onRequest } = require('firebase-functions/v2/https');
+const { onSchedule } = require('firebase-functions/v2/scheduler');
+const { defineSecret } = require('firebase-functions/params');
+const functionsV1 = require('firebase-functions/v1');
+const logger = require('firebase-functions/logger');
+const { REGION, shopCallable } = require('./src/callable');
 const { firestoreStore } = require('./src/store');
 const { createShopOrder } = require('./src/orders');
+const payments = require('./src/payments');
+const { tossClient } = require('./src/toss');
+const { redactOrdersForDeletedUser } = require('./src/account');
+
+/** 토스 시크릿 키 — `firebase functions:secrets:set TOSS_SECRET_KEY`로만 넣는다. */
+const TOSS_SECRET_KEY = defineSecret('TOSS_SECRET_KEY');
+const toss = () => tossClient({ secretKey: TOSS_SECRET_KEY.value() });
 
 let cachedStore;
 const store = () => (cachedStore ||= firestoreStore());
@@ -18,6 +30,70 @@ const store = () => (cachedStore ||= firestoreStore());
 exports.createShopOrder = shopCallable('createShopOrder', (request) =>
   createShopOrder({ uid: request.auth && request.auth.uid, data: request.data }, { store: store() }),
 );
+
+/**
+ * 결제 승인(8차 T-4) — 주인·상태·금액(grandTotal)이 맞을 때만 토스 승인 API를
+ * Idempotency-Key "confirm-{orderId}"로 부르고, DONE이면 주문을 paid로.
+ */
+exports.confirmShopPayment = shopCallable(
+  'confirmShopPayment',
+  (request) =>
+    payments.confirmShopPayment({ uid: request.auth && request.auth.uid, data: request.data }, { store: store(), toss: toss() }),
+  { secrets: [TOSS_SECRET_KEY] },
+);
+
+/** 고객 주문 취소(8차 T-6) — paid(준비 전)만, 토스 전액 취소 후 cancelled. */
+exports.cancelShopOrder = shopCallable(
+  'cancelShopOrder',
+  (request) =>
+    payments.cancelShopOrder({ uid: request.auth && request.auth.uid, data: request.data }, { store: store(), toss: toss() }),
+  { secrets: [TOSS_SECRET_KEY] },
+);
+
+/** 준비 시작 이후 취소·반품 문의(8차 T-6) — 상태만 cancelRequested, 환불은 운영자가. */
+exports.requestOrderCancel = shopCallable('requestOrderCancel', (request) =>
+  payments.requestOrderCancel({ uid: request.auth && request.auth.uid, data: request.data }, { store: store() }),
+);
+
+/**
+ * 토스 웹훅(8차 T-5) — 상점관리자 > 웹훅에 이 함수 주소를 등록한다(README).
+ * 본문은 믿지 않고 결제를 다시 조회해 맞춘다. 항상 200을 돌려준다(실패는 로그).
+ */
+exports.tossWebhook = onRequest({ region: REGION, secrets: [TOSS_SECRET_KEY] }, async (req, res) => {
+  if (req.method !== 'POST') {
+    res.status(405).send('');
+    return;
+  }
+  try {
+    const summary = await payments.handleTossWebhook(req.body, { store: store(), toss: toss() });
+    logger.info('tossWebhook', summary);
+  } catch (e) {
+    logger.error('tossWebhook 처리 실패', { error: e && (e.code || e.name) });
+  }
+  res.status(200).send('');
+});
+
+/** 24시간 지난 결제 대기 주문을 expired로(8차 T-9, 매일 04:10 서울). */
+exports.expirePendingOrders = onSchedule(
+  { region: REGION, schedule: '10 4 * * *', timeZone: 'Asia/Seoul' },
+  async () => {
+    const r = await payments.expirePendingOrders({ store: store() });
+    logger.info('expirePendingOrders', r);
+  },
+);
+
+/**
+ * 회원 탈퇴 뒤(8차 T-9) — 주문은 지우지 않고(전자상거래법 5년 보관) 배송이 끝난
+ * 주문의 배송지만 줄인다(이름 가운데 가림, 전화 뒤 4자리, 주소는 시·군·구까지).
+ * Auth 삭제 트리거는 2세대에 없어 1세대 트리거를 쓴다.
+ */
+exports.redactOrdersOnAccountDelete = functionsV1
+  .region(REGION)
+  .auth.user()
+  .onDelete(async (user) => {
+    const r = await redactOrdersForDeletedUser(user.uid, { store: store() });
+    logger.info('redactOrdersOnAccountDelete', r);
+  });
 
 /**
  * 카카오 액세스 토큰 → Firebase Custom Token 교환 (펫클 2단계 지시서 1).

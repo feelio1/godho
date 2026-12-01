@@ -50,6 +50,9 @@ function fakeStore({ products = {}, sellers = {}, orders = {} } = {}) {
       writes.push({ op: 'update', id, patch: next });
       return { ok: true, order };
     },
+    async findOrderIdsByUid(uid) {
+      return Object.entries(data.orders).filter(([, o]) => o.uid === uid).map(([id]) => id);
+    },
     async findOrderIdsByStatusBefore(status, before) {
       return Object.entries(data.orders)
         .filter(([, o]) => o.status === status && o.createdAt < before)
