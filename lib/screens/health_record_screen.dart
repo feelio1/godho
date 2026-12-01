@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../ads/global_banner_ad.dart';
 import '../models/medical_record.dart';
 import '../models/pet.dart';
 import '../providers/effective_medical_records_provider.dart';
@@ -112,6 +113,12 @@ class PetHealthBody extends ConsumerWidget {
                 ),
               ],
             ),
+            // 목록 맨 끝 인라인 광고(광고 자리 A-1) — 기록이 있을 때만. 아래
+            // 여백 100(떠 있는 [진료기록 추가] 자리)은 배너 아래 그대로.
+            if (records.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.section),
+              const GlobalBannerAd(inline: true),
+            ],
           ],
         ),
         Positioned(

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../ads/global_banner_ad.dart';
 import '../../diary_book/providers/diary_book_switch.dart';
 import '../../diary_book/screens/diary_book_setup_screen.dart';
 import '../../models/pet.dart';
@@ -173,10 +174,19 @@ class _DiaryListBodyState extends ConsumerState<DiaryListBody> {
                     }
                     items.add(diary);
                   }
+                  // 맨 끝 한 칸은 인라인 광고(광고 자리 A-1) — 마지막 일기 카드
+                  // 다음, 아래 여백 96(떠 있는 [일기 쓰기] 자리)은 배너 아래.
+                  // builder의 마지막 칸이라 끝 근처에 왔을 때만 만들어진다.
                   return ListView.builder(
                     padding: const EdgeInsets.fromLTRB(AppSpacing.page, 6, AppSpacing.page, 96),
-                    itemCount: items.length,
+                    itemCount: items.length + 1,
                     itemBuilder: (context, i) {
+                      if (i == items.length) {
+                        return const Padding(
+                          padding: EdgeInsets.only(top: AppSpacing.section - 14),
+                          child: GlobalBannerAd(inline: true),
+                        );
+                      }
                       final item = items[i];
                       if (item is DateTime) {
                         return Padding(

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:table_calendar/table_calendar.dart';
 
+import '../ads/global_banner_ad.dart';
 import '../diary/diary_calendar.dart';
 import '../diary/models/diary.dart';
 import '../diary/providers/diary_providers.dart';
@@ -290,6 +291,9 @@ class _PetCalendarBodyState extends ConsumerState<PetCalendarBody> {
               child: _UpcomingAppointmentCard(appointment: a, petId: widget.pet.id),
             ),
         ],
+        // 목록 맨 끝 인라인 광고(광고 자리 A-1) — 버튼·카드와 붙지 않게 섹션 간격.
+        const SizedBox(height: AppSpacing.section),
+        const GlobalBannerAd(inline: true),
       ],
     );
   }

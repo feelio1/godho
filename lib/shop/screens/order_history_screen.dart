@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../ads/global_banner_ad.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_dimens.dart';
 import '../../widgets/inline_error_message.dart';
@@ -98,9 +99,13 @@ class OrderHistoryScreen extends ConsumerWidget {
                     AppSpacing.page,
                     AppSpacing.page + MediaQuery.paddingOf(context).bottom,
                   ),
-                  itemCount: orders.length,
-                  separatorBuilder: (context, i) => const SizedBox(height: 10),
-                  itemBuilder: (context, i) => _OrderTile(order: orders[i]),
+                  // 맨 끝 한 칸은 인라인 광고(광고 자리 A-1) — 마지막 주문과는
+                  // 섹션 간격만큼 띄운다. 상세 화면에는 넣지 않는다.
+                  itemCount: orders.length + 1,
+                  separatorBuilder: (context, i) =>
+                      SizedBox(height: i == orders.length - 1 ? AppSpacing.section : 10),
+                  itemBuilder: (context, i) =>
+                      i == orders.length ? const GlobalBannerAd(inline: true) : _OrderTile(order: orders[i]),
                 );
         },
       ),
