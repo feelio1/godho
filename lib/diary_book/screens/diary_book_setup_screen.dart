@@ -18,6 +18,7 @@ import '../book_layout_engine.dart';
 import '../book_spec.dart';
 import '../diary_book_source.dart';
 import '../providers/diary_book_providers.dart';
+import 'book_order_history_screen.dart';
 import 'diary_book_preview_screen.dart';
 
 DateTime _today() {
@@ -114,7 +115,17 @@ class _DiaryBookSetupScreenState extends ConsumerState<DiaryBookSetupScreen> {
     final uid = ref.watch(authStateProvider).value?.uid;
     final petsAsync = ref.watch(effectivePetsProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('그림일기 만들기')),
+      appBar: AppBar(
+        title: const Text('그림일기 만들기'),
+        actions: [
+          // 9차: 책 주문 내역(쇼핑 주문 내역과 따로).
+          TextButton(
+            key: const ValueKey('book_order_history_entry'),
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BookOrderHistoryScreen())),
+            child: const Text('책 주문 내역'),
+          ),
+        ],
+      ),
       body: uid == null
           ? const _CenterMessage('로그인하면 그림일기를 만들 수 있어요')
           : petsAsync.when(
@@ -228,7 +239,12 @@ class _DiaryBookSetupScreenState extends ConsumerState<DiaryBookSetupScreen> {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) =>
-            DiaryBookPreviewScreen(input: input, spec: widget.spec, missingPhotoCount: missingPhotoCount),
+            DiaryBookPreviewScreen(
+              input: input,
+              spec: widget.spec,
+              missingPhotoCount: missingPhotoCount,
+              petId: _petId ?? (ref.read(effectivePetsProvider).value?.firstOrNull?.id),
+            ),
       ),
     );
   }

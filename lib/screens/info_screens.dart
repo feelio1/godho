@@ -16,6 +16,7 @@ import '../notifications/notification_service.dart';
 import '../providers/auth_provider.dart';
 import '../providers/bundle_provider.dart';
 import '../providers/fee_provider.dart';
+import '../diary_book/order/book_order_service.dart';
 import '../shop/data/shop_repository.dart';
 import '../shop/providers/shop_providers.dart';
 import '../start_focus/start_focus_setting.dart';
@@ -185,7 +186,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     // 8차 T-9: 진행 중인 쇼핑 주문이 있으면 탈퇴 전에 안내하고 멈춘다(배송·환불을 마쳐야
     // 한다). 주문 문서는 탈퇴해도 지우지 않는다(전자상거래법 5년 보관) — 배송이 끝난
     // 주문의 배송지는 서버(redactOrdersOnAccountDelete)가 탈퇴 뒤 줄인다.
-    final orderCheck = await ordersBlockingAccountDeletion(ref.read(shopRepositoryProvider), uid);
+    final orderCheck = await ordersBlockingAccountDeletion(
+      ref.read(shopRepositoryProvider),
+      uid,
+      bookRepo: ref.read(bookOrderRepositoryProvider),
+    );
     if (!context.mounted) return;
     if (orderCheck != null) {
       await showDialog<void>(
@@ -1009,10 +1014,15 @@ class _TermRow extends StatelessWidget {
 /// 회원 탈퇴를 막아야 하면 그 안내 문구, 아니면 null(8차 T-9). 주문 내역을 못 읽으면
 /// (오프라인 등) 확인될 때까지 탈퇴하지 않는다.
 @visibleForTesting
-Future<String?> ordersBlockingAccountDeletion(ShopRepository repo, String uid) async {
+Future<String?> ordersBlockingAccountDeletion(ShopRepository repo, String uid, {BookOrderRepository? bookRepo}) async {
   try {
     final orders = await repo.streamMyOrders(uid).first.timeout(const Duration(seconds: 10));
     if (orders.any((o) => o.status.isInProgress)) return '진행 중인 주문이 있어요. 배송이 끝난 뒤 탈퇴할 수 있어요.';
+    // 9차: 진행 중인 그림일기 책 주문(제작 준비 중·제작 중·배송 중·다시 만드는 중)도 같은 문구로.
+    if (bookRepo != null) {
+      final books = await bookRepo.streamMyBookOrders(uid).first.timeout(const Duration(seconds: 10));
+      if (books.any((o) => o.status.isInProgress)) return '진행 중인 주문이 있어요. 배송이 끝난 뒤 탈퇴할 수 있어요.';
+    }
     return null;
   } catch (_) {
     return '주문 내역을 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.';

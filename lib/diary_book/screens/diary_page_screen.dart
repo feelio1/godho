@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -13,6 +15,7 @@ import '../../providers/effective_pets_provider.dart';
 import '../diary_page_image_service.dart';
 import '../diary_page_template_prefs.dart';
 import '../page_templates.dart';
+import '../providers/diary_book_switch.dart';
 import 'diary_book_setup_screen.dart';
 
 /// 공유 시트 호출 — 테스트에서 바꿔 끼운다.
@@ -23,6 +26,25 @@ final diaryPageSharerProvider = Provider<DiaryPageSharer>(
     await SharePlus.instance.share(ShareParams(files: files));
   },
 );
+
+/// 이벤트 해시태그(9차) — Firestore `config/event.hashtag`가 비어 있지 않은 문자열일 때만(100자 이하),
+/// 문서·필드 없음·오류·로딩이면 null.
+final eventHashtagProvider = StreamProvider<String?>((ref) {
+  try {
+    return ref
+        .watch(diaryBookFirestoreProvider)
+        .collection('config')
+        .doc('event')
+        .snapshots()
+        .map((d) {
+          final v = d.data()?['hashtag'];
+          return v is String && v.trim().isNotEmpty && v.trim().length <= 100 ? v.trim() : null;
+        })
+        .transform(StreamTransformer<String?, String?>.fromHandlers(handleError: (e, s, sink) => sink.add(null)));
+  } catch (_) {
+    return Stream.value(null);
+  }
+});
 
 /// 그 일기의 그림일기 장 PNG(1080×1440, 쪽이 여러 장이면 여러 장)를 시스템 공유
 /// 시트로 보낸다(4차 업데이트 K-4) — 사용자가 버튼을 눌렀을 때만, 지금 보고 있는
@@ -41,6 +63,17 @@ Future<void> shareDiaryPage(
   final sharer = ref.read(diaryPageSharerProvider);
   final service = ref.read(diaryPageImageServiceProvider);
   final messenger = ScaffoldMessenger.maybeOf(context);
+  // 9차: 이벤트 해시태그(config/event.hashtag)가 있으면 공유를 누를 때 클립보드에만 복사(팝업·자동
+  // 게시 없음). 없거나 못 읽으면 지금 그대로(fail-closed).
+  final hashtag = ref.read(eventHashtagProvider).value;
+  if (hashtag != null) {
+    try {
+      await Clipboard.setData(ClipboardData(text: hashtag));
+      messenger?.showSnackBar(const SnackBar(content: Text('해시태그를 복사했어요')));
+    } catch (e) {
+      debugPrint('[shareDiaryPage] 해시태그 복사 실패(무시): $e');
+    }
+  }
   try {
     await suppression.during(() async {
       final built = await diaryPageEntryFor(diary, uid);
@@ -111,6 +144,8 @@ class _DiaryPageScreenState extends ConsumerState<DiaryPageScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // 공유할 때 복사할 이벤트 해시태그를 미리 구독해 둔다(9차, 없으면 null).
+    ref.watch(eventHashtagProvider);
     final uid = ref.watch(authStateProvider).value?.uid;
     final entryAsync = uid == null ? null : ref.watch(diaryPageEntryProvider((diary: diary, uid: uid)));
     final photoCount = entryAsync?.value?.entry.photos.length;

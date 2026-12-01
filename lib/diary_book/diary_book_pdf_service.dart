@@ -77,6 +77,13 @@ Future<void> clearDiaryBookCache() async {
     if (await dir.exists()) await dir.delete(recursive: true);
   } catch (e) {
     debugPrint('[clearDiaryBookCache] 그림일기 장 캐시 삭제 실패(무시): $e');
+  }  // 책 주문 인쇄용 파일(9차, 업로드 전 임시본)도 함께.
+  try {
+    final base = await getApplicationCacheDirectory();
+    final dir = Directory('${base.path}/book_print');
+    if (await dir.exists()) await dir.delete(recursive: true);
+  } catch (e) {
+    debugPrint('[clearDiaryBookCache] 인쇄용 파일 캐시 삭제 실패(무시): $e');
   }
 }
 

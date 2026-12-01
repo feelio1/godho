@@ -13,6 +13,9 @@ import '../book_layout_engine.dart';
 import '../book_spec.dart';
 import '../diary_book_pdf_service.dart';
 import '../diary_book_source.dart';
+import '../order/book_order_service.dart';
+import '../../widgets/guest_gate.dart';
+import 'book_order_screen.dart';
 
 /// 미리보기 화면에만 겹쳐 그리는 워터마크 문구 — PDF(인쇄 파일)에는 그리지
 /// 않는다. 캡처본을 인쇄 주문 없이 쓰기 어렵게 하되, 자기 일기를 보여주는 건
@@ -47,11 +50,15 @@ class DiaryBookPreviewScreen extends ConsumerStatefulWidget {
   /// 다른 기기에서 아직 올라가는 중이라 이번 미리보기에서 빠진 사진 수.
   final int missingPhotoCount;
 
+  /// 이 책의 반려동물 id — 책 주문(9차)에 쓴다.
+  final String? petId;
+
   const DiaryBookPreviewScreen({
     super.key,
     required this.input,
     this.spec = BookSpec.a5,
     this.missingPhotoCount = 0,
+    this.petId,
   });
 
   @override
@@ -166,7 +173,17 @@ class _DiaryBookPreviewScreenState extends ConsumerState<DiaryBookPreviewScreen>
     );
   }
 
+  /// [책으로 주문하기] — 로그인 확인 후 책 주문서(9차).
+  Future<void> _openOrder() async {
+    final ok = await requireLogin(context, ref, message: '로그인하면 그림일기 책을 주문할 수 있어요.');
+    if (!ok || !mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => BookOrderScreen(input: widget.input, petId: widget.petId!, baseSpec: widget.spec)),
+    );
+  }
+
   Widget _buildPreview(BuildContext context) {
+    final orderOpen = ref.watch(bookOrderOpenProvider);
     final layout = _layout!;
     final views = diaryBookViews(layout.pageCount, spread: _spread);
     final lowRes = layout.lowResolutionPageNames;
@@ -313,14 +330,27 @@ class _DiaryBookPreviewScreenState extends ConsumerState<DiaryBookPreviewScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(onPressed: null, child: Text('책으로 주문하기')),
-                ),
-                const SizedBox(height: 6),
-                const Text('곧 주문할 수 있어요', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
-                const SizedBox(height: 8),
-                const BookOrderInterestToggle(),
+                // 9차: config/book.orderEnabled + 가격표가 있을 때만 주문이 열린다(fail-closed). 열리면
+                // 주문 알림 신청 토글(K-7) 대신 [책으로 주문하기].
+                if (orderOpen && widget.petId != null)
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(
+                      key: const ValueKey('book_order_open'),
+                      onPressed: _openOrder,
+                      child: const Text('책으로 주문하기'),
+                    ),
+                  )
+                else ...[
+                  const SizedBox(
+                    width: double.infinity,
+                    child: FilledButton(onPressed: null, child: Text('책으로 주문하기')),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text('곧 주문할 수 있어요', style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+                  const SizedBox(height: 8),
+                  const BookOrderInterestToggle(),
+                ],
               ],
             ),
           ),

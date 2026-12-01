@@ -89,27 +89,8 @@ class HttpShopFunctions implements ShopFunctions {
   final http.Client? client;
   const HttpShopFunctions({this.client});
 
-  Future<Map<String, dynamic>> _call(String name, Map<String, dynamic> data) async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) throw const ShopFunctionsException('UNAUTHENTICATED', 'login-required');
-    final token = await user.getIdToken();
-    final projectId = Firebase.app().options.projectId;
-    final uri = Uri.parse('https://$region-$projectId.cloudfunctions.net/$name');
-    http.Response res;
-    try {
-      final c = client ?? http.Client();
-      res = await c
-          .post(
-            uri,
-            headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
-            body: jsonEncode({'data': data}),
-          )
-          .timeout(const Duration(seconds: 40));
-    } catch (_) {
-      throw const ShopFunctionsException('NETWORK', 'network');
-    }
-    return parseCallableResponse(res.statusCode, res.body);
-  }
+  Future<Map<String, dynamic>> _call(String name, Map<String, dynamic> data) =>
+      callPetcliFunction(name, data, client: client);
 
   @override
   Future<ServerOrder> createShopOrder({required List<OrderLineRequest> items, required ShippingAddress address}) async {
@@ -141,6 +122,35 @@ class HttpShopFunctions implements ShopFunctions {
   @override
   Future<void> requestOrderCancel({required String orderId, required String reason}) =>
       _call('requestOrderCancel', {'orderId': orderId, 'reason': reason});
+}
+
+/// 서버 callable 하나를 부른다(쇼핑·그림일기 책 주문이 같이 쓴다, 9차).
+Future<Map<String, dynamic>> callPetcliFunction(
+  String name,
+  Map<String, dynamic> data, {
+  http.Client? client,
+  Duration timeout = const Duration(seconds: 40),
+}) async {
+  const region = HttpShopFunctions.region;
+  final user = FirebaseAuth.instance.currentUser;
+  if (user == null) throw const ShopFunctionsException('UNAUTHENTICATED', 'login-required');
+  final token = await user.getIdToken();
+  final projectId = Firebase.app().options.projectId;
+  final uri = Uri.parse('https://$region-$projectId.cloudfunctions.net/$name');
+  http.Response res;
+  try {
+    final c = client ?? http.Client();
+    res = await c
+        .post(
+          uri,
+          headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $token'},
+          body: jsonEncode({'data': data}),
+        )
+        .timeout(timeout);
+  } catch (_) {
+    throw const ShopFunctionsException('NETWORK', 'network');
+  }
+  return parseCallableResponse(res.statusCode, res.body);
 }
 
 /// callable 응답 해석(테스트용으로 따로 둔다).
