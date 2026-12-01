@@ -4,6 +4,21 @@ const { getAuth } = require('firebase-admin/auth');
 
 initializeApp();
 
+const { shopCallable } = require('./src/callable');
+const { firestoreStore } = require('./src/store');
+const { createShopOrder } = require('./src/orders');
+
+let cachedStore;
+const store = () => (cachedStore ||= firestoreStore());
+
+/**
+ * 쇼핑 주문을 서버가 만든다(8차 T-2) — 앱이 보낸 금액은 믿지 않고
+ * products·sellers를 다시 읽어 계산한다. 반환 { orderId, amount, orderName }.
+ */
+exports.createShopOrder = shopCallable('createShopOrder', (request) =>
+  createShopOrder({ uid: request.auth && request.auth.uid, data: request.data }, { store: store() }),
+);
+
 /**
  * 카카오 액세스 토큰 → Firebase Custom Token 교환 (펫클 2단계 지시서 1).
  *
