@@ -1658,12 +1658,11 @@ packages:
     source: hosted
     version: "0.11.1"
   tosspayments_webview_flutter:
-    dependency: transitive
+    dependency: "direct overridden"
     description:
-      name: tosspayments_webview_flutter
-      sha256: "61513ba33423a1e9a55022f26b250f2314d79390d1f7e0d5078cb4500e512517"
-      url: "https://pub.dev"
-    source: hosted
+      path: "third_party/tosspayments_webview_flutter"
+      relative: true
+    source: path
     version: "1.0.6"
   tosspayments_widget_sdk_flutter:
     dependency: "direct main"

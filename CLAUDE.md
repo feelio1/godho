@@ -34,6 +34,7 @@
 - 로컬 저장(SharedPreferences, 계정·서버 무관): 관심 병원 id 배열, 일기 알림 설정, 일기 작성 임시저장, 일기 사진 업로드 대기열.
 - **Android 15 edge-to-edge**(7차 S-6): targetSdk 36이라 Android 15+는 시스템이 화면을 끝까지 그린다. `MainActivity`는 `FlutterActivity`(ComponentActivity 아님)라 `enableEdgeToEdge()`를 넣지 않았다 — 하단 고정 버튼·배너·시트·끝까지 스크롤하는 목록은 `SafeArea` 또는 `MediaQuery.paddingOf(context).bottom`으로 제스처 막대를 피한다(새 화면도 같이). 앱 코드는 `setStatusBarColor`/`setNavigationBarColor`를 쓰지 않는다.
 - **Cloud Functions**(`functions/`, Node 22, `firebase-functions` 7·`firebase-admin` 14·`pdf-lib`, 새 함수는 2세대·`asia-northeast3`): 쇼핑 주문·결제 승인·취소·웹훅·만료("쇼핑 런타임 스위치" 절), 그림일기 책 주문("그림일기 책 주문" 절). 테스트는 `cd functions && npm test`(`node --test`, 무거운 의존성 없음).
+- **안드로이드 빌드(AGP 9.0.1·Gradle 9.1)용 플러그인 사본** `third_party/`: 토스 결제위젯 SDK가 가져오는 `flutter_inappwebview_android`(옛 `proguard-android.txt` → `proguard-android-optimize.txt`)와 `tosspayments_webview_flutter`(compileSdk 31 → 36)를 한 줄씩만 고쳐 `dependency_overrides: path:`로 쓴다 — 바꾼 것·이유·지울 조건은 각 폴더 README. `test/android_build_config_test.dart`가 사본과, `.flutter-plugins-dependencies`의 안드로이드 플러그인 전부(compileSdk 34 이상·namespace·옛 proguard·jcenter 없음)를 검사한다 — 패키지를 올리거나 더할 때 같이 확인한다. 루트 `android/build.gradle.kts`에서 모든 하위 프로젝트 설정을 강제로 바꾸지 않는다.
 - 병원·진료비 데이터는 여전히 Firestore를 쓰지 않는다: 정적 JSON 번들(`assets/hospitals.json`, `assets/fees.json`)을 앱 시작 시 로드해 메모리에서 검색·필터한다.
 
 ## 데이터 번들 스키마 (assets/hospitals.json)
