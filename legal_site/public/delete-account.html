@@ -12,9 +12,10 @@
 body { margin:0; background:var(--cream); color:var(--ink);
   font:16px/1.75 "IBM Plex Sans KR", system-ui, sans-serif; }
 header { background:var(--navy); color:#fff; padding:14px 16px; }
-header .wrap { display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+header .wrap { display:flex; gap:8px 16px; align-items:center; flex-wrap:wrap; }
 header b { font-size:18px; margin-right:auto; }
-header a { color:#dce7f5; text-decoration:none; font-size:14px; }
+header nav { display:flex; flex-wrap:wrap; gap:4px 14px; }
+header a { color:#dce7f5; text-decoration:none; font-size:14px; white-space:nowrap; }
 header a[aria-current] { color:#fff; text-decoration:underline; }
 .wrap { max-width:760px; margin:0 auto; }
 main { padding:28px 16px 64px; }
@@ -29,11 +30,25 @@ blockquote p { margin:0; }
 table { border-collapse:collapse; width:100%; background:#fff; font-size:14px; margin:10px 0; }
 th, td { border:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
 th { background:#f3ecdf; }
-footer { color:var(--muted); font-size:13px; text-align:center; padding:0 16px 32px; }
+.hero { text-align:center; padding:8px 0 4px; }
+.hero img { display:block; margin:0 auto 8px; }
+.hero h1 { font-size:32px; margin:0 0 4px; }
+.lead { font-size:18px; margin:0 0 18px; }
+.note { color:var(--muted); font-size:13px; }
+.button { display:inline-block; min-height:48px; padding:12px 24px; border-radius:999px; background:var(--navy);
+  color:#fff; text-decoration:none; font-weight:600; }
+.button.secondary { background:transparent; color:var(--navy); border:1.5px solid var(--navy); padding:10px 22px; }
+.cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px; }
+.card { background:#fff; border:1px solid var(--line); border-radius:22px; padding:4px 18px 8px; }
+.card h3 { color:var(--navy); margin-top:14px; }
+.price { font-variant-numeric:tabular-nums; white-space:nowrap; }
+footer { color:var(--muted); font-size:13px; line-height:1.6; padding:20px 0 32px; border-top:1px solid var(--line); }
+footer p { margin:2px 0; }
+footer .wrap { padding:0 16px; }
 </style>
 </head>
 <body>
-<header><div class="wrap"><b>펫클</b><a href="privacy.html">개인정보처리방침</a><a href="terms.html">이용약관</a><a href="delete-account.html" aria-current=page>계정 삭제 요청</a></div></header>
+<header><div class="wrap"><b>펫클</b><nav><a href="index.html">홈</a><a href="shipping-refund.html">배송·교환·환불</a><a href="terms.html">이용약관</a><a href="privacy.html">개인정보처리방침</a><a href="delete-account.html" aria-current=page>계정 삭제 요청</a></nav></div></header>
 <main class="wrap"><h1>펫클(Petcli) 계정 및 데이터 삭제 요청</h1>
 <p>앱 이름: <strong>펫클(Petcli)</strong> · 개발자(운영자): <strong>아깽이상점</strong></p>
 <h2>방법 1. 앱에서 바로 탈퇴하기 (권장)</h2>
@@ -68,6 +83,13 @@ footer { color:var(--muted); font-size:13px; text-align:center; padding:0 16px 3
 <h2>일부 데이터만 삭제하고 싶다면</h2>
 <p>계정은 유지한 채 반려동물·진료기록·일기 등 일부만 지우려면 앱에서 각 항목을 직접 삭제하거나, 위 이메일로 삭제할 항목을 알려 주세요.</p>
 <p>자세한 내용은 <a href="privacy.html">개인정보처리방침</a>을 확인해 주세요.</p></main>
-<footer>© 아깽이상점 · miyaongshop@gmail.com</footer>
+<footer><div class="wrap">
+<p>상호 아깽이상점 · 대표 박수연</p>
+<p>사업자등록번호 105-28-52433 (<a href="https://www.ftc.go.kr/bizCommPop.do?wrkr_no=1052852433">사업자 정보 확인</a>) · 통신판매업 신고 제2026-인천검단-0037호</p>
+<p>주소 인천광역시 검단구 솔모랭이길10, 301호</p>
+<p>고객센터 010-4447-1891 · miyaongshop@gmail.com</p>
+<p>결제대행 토스페이먼츠 주식회사</p>
+<p>© 아깽이상점</p>
+</div></footer>
 </body>
 </html>
