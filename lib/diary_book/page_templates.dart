@@ -12,16 +12,31 @@ import 'book_spec.dart';
 import 'book_text.dart';
 import 'manuscript.dart';
 import 'photo_slots.dart';
+import 'seeded.dart';
 
-/// 그림일기 장 양식 — 공책형(책과 같은 쪽)·폴라로이드형·네컷형.
-enum DiaryPageTemplate { notebook, polaroid, fourCut }
+/// 그림일기 장 양식 — 공책형(책과 같은 쪽)·폴라로이드형(화면 이름 "사진카드")·네컷형·
+/// 사진관형(코드 이름 photoStrip, 셀프사진관 네컷 인화지 — 세로 띠 2줄).
+enum DiaryPageTemplate { notebook, polaroid, fourCut, photoStrip }
 
-/// 그 양식을 고를 수 있는 최소 사진 수 — 공책형 0, 폴라로이드형 1, 네컷형 2.
+/// 양식 고르기 칩 순서 — 사진관 / 네컷 / 사진카드 / 공책.
+const List<DiaryPageTemplate> kDiaryPageTemplateChipOrder = [
+  DiaryPageTemplate.photoStrip,
+  DiaryPageTemplate.fourCut,
+  DiaryPageTemplate.polaroid,
+  DiaryPageTemplate.notebook,
+];
+
+/// 그 양식을 고를 수 있는 최소 사진 수 — 공책형 0, 폴라로이드형 1, 네컷형·사진관형 2.
 int diaryPageTemplateMinPhotos(DiaryPageTemplate template) => switch (template) {
       DiaryPageTemplate.notebook => 0,
       DiaryPageTemplate.polaroid => 1,
       DiaryPageTemplate.fourCut => 2,
+      DiaryPageTemplate.photoStrip => 2,
     };
+
+/// 제목에 반려동물 이름을 쓰는 양식(네컷형·사진관형) — 캐시 키·화면이 이때만 이름을 넘긴다.
+bool diaryPageTemplateUsesPetName(DiaryPageTemplate template) =>
+    template == DiaryPageTemplate.fourCut || template == DiaryPageTemplate.photoStrip;
 
 bool diaryPageTemplateAvailable(DiaryPageTemplate template, int photoCount) =>
     photoCount >= diaryPageTemplateMinPhotos(template);
@@ -578,5 +593,222 @@ FourCutPage layoutFourCutPage(
     lineEmMm: FourCutMetrics.lineEmMm,
     truncated: truncated,
     sparkles: sparkles,
+  );
+}
+
+// ── 사진관형(코드 이름 photoStrip) 배치 ─────────────────────────────────────
+
+/// 사진관형 치수 — 견본(1080×1440px)의 비율을 판(168×224mm)으로 옮겼다.
+class PhotoStripMetrics {
+  /// 인화지 = 판 폭의 74%(800/1080) × 판 높이의 86%(1240/1440), 판 가운데에서
+  /// [paperRaiseMm]만큼 위(공유 이미지 맨 아래 표시 띠를 비운다), 2.5° 기울임 — 견본처럼
+  /// 오른쪽이 내려가게(이 엔진의 각도는 시계 방향 +).
+  static const paperWidthRatio = 800 / 1080;
+  static const paperHeightRatio = 1240 / 1440;
+  static const paperRaiseMm = 2.5;
+  static const rotationDeg = 2.5;
+
+  /// 띠 안 좌우 여백·위 여백(테이프 자리)·컷 사이 간격.
+  static const lanePadX = 3.6;
+  static const lanePadTop = 6.5;
+  static const cutGap = 2.4;
+
+  /// 컷 가로:세로 = 10:7.
+  static const cutAspectHw = 0.7;
+
+  /// 컷 아래 제목·날짜.
+  static const cutsToTitle = 2.5;
+  static const titleHeight = 10.0;
+  static const titleEmMm = 8.0;
+  static const titleToDate = 0.5;
+  static const dateHeight = 4.5;
+
+  /// 글 카드(사진 2장일 때 셋째 컷).
+  static const textCardEmMm = 7.0;
+  static const textCardPad = 3.5;
+  static const textCardMaxLines = 2;
+
+  /// 자르는 점선의 위·아래 여백.
+  static const cutLineInset = 3.0;
+
+  /// 테이프(인화지 위 가운데, 위 여백에만 걸친다).
+  static const tapeLength = 34.0;
+  static const tapeWidth = 9.0;
+  static const tapeCenterFromTop = 0.5;
+  static const tapeTiltDeg = 1.5;
+
+  /// 낙서는 컷 모서리의 이 비율 안에만(사진 가운데·얼굴 자리를 피한다).
+  static const doodleCornerFraction = 0.18;
+  static const doodleMargin = 0.6;
+  static const doodleBigMin = 3.8;
+  static const doodleBigMax = 5.4;
+  static const doodleSmall = 2.8;
+  static const doodleMaxTiltDeg = 15.0;
+}
+
+/// 컷 바탕 톤 순서(견본처럼 버터 → 연파랑 → 크림 → 연초록).
+const _stripTones = [StripTone.butter, StripTone.blue, StripTone.cream, StripTone.mint];
+
+/// 컷 [index]의 낙서 — 모서리·종류·색·크기·개수(1~2)는 씨앗값(일기 id + 컷 번호)으로 고정.
+/// 전부 컷 모서리 [PhotoStripMetrics.doodleCornerFraction] 안.
+List<Doodle> photoStripDoodles(String diaryId, int index, MmRect cut) {
+  final seed = stableTextSeed('$diaryId/strip-doodle');
+  double u(int salt) => seededUnit(seed, index, salt);
+  const f = PhotoStripMetrics.doodleCornerFraction;
+  const m = PhotoStripMetrics.doodleMargin;
+  final rw = cut.width * f;
+  final rh = cut.height * f;
+  final corner = (u(1) * 4).floor().clamp(0, 3);
+  final right = corner == 1 || corner == 3;
+  final bottom = corner >= 2;
+  final region = MmRect(right ? cut.right - rw : cut.x, bottom ? cut.bottom - rh : cut.y, rw, rh);
+  final kind = u(2) < 0.5 ? DoodleKind.heart : DoodleKind.sparkle;
+  final tone = DoodleTone.values[(u(3) * 3).floor().clamp(0, 2)];
+  final maxBig = math.min(PhotoStripMetrics.doodleBigMax, rh - m * 2);
+  final big = PhotoStripMetrics.doodleBigMin + (maxBig - PhotoStripMetrics.doodleBigMin) * u(4);
+  double tilt(int salt) => (u(salt) * 2 - 1) * PhotoStripMetrics.doodleMaxTiltDeg;
+  // 큰 낙서는 모서리에 붙이고, 작은 낙서(있으면)는 같은 영역의 컷 안쪽 끝에.
+  final bigX = right ? region.right - m - big / 2 : region.x + m + big / 2;
+  final bigY = bottom ? region.bottom - m - big / 2 : region.y + m + big / 2;
+  final doodles = [
+    Doodle(kind: kind, tone: tone, centerX: bigX, centerY: bigY, sizeMm: big, rotationDeg: tilt(5)),
+  ];
+  const small = PhotoStripMetrics.doodleSmall;
+  final room = rw - m * 2 - big;
+  if (u(6) >= 0.5 && room >= small) {
+    final smallX = right ? region.x + m + small / 2 : region.right - m - small / 2;
+    final smallY = bottom ? region.y + m + small / 2 : region.bottom - m - small / 2;
+    doodles.add(Doodle(kind: kind, tone: tone, centerX: smallX, centerY: smallY, sizeMm: small, rotationDeg: tilt(7)));
+  }
+  return doodles;
+}
+
+/// 사진관형 — 흰 인화지에 같은 세로 띠 두 줄(컷 4개 + 제목·날짜).
+/// - 4장 이상: 앞 4장 순서대로.
+/// - 3장: 넷째 컷 = 크림 날짜 카드(+날씨).
+/// - 2장: 셋째 컷 = 크림 글 카드(글 최대 2줄, 넘치면 "…", 글이 없으면 활동 라벨), 넷째 = 날짜 카드.
+/// 제목은 네컷형과 같은 "{이름}의 {첫 번째 활동} 네컷" — 띠 폭에 1줄, 넘치면 "…".
+/// "펫클"은 띠 안에 넣지 않는다(공유 이미지 맨 아래 한 줄만, 렌더러).
+PhotoStripPage layoutPhotoStrip(
+  BookDiaryEntry entry, {
+  required DiaryPageCanvas canvas,
+  String petName = '',
+  double minPhotoDpi = 150,
+}) {
+  assert(entry.photos.length >= 2);
+  final pw = canvas.widthMm * PhotoStripMetrics.paperWidthRatio;
+  final ph = canvas.heightMm * PhotoStripMetrics.paperHeightRatio;
+  final paper = MmRect(
+    (canvas.widthMm - pw) / 2,
+    (canvas.heightMm - ph) / 2 - PhotoStripMetrics.paperRaiseMm,
+    pw,
+    ph,
+  );
+  final laneW = pw / 2;
+  const padX = PhotoStripMetrics.lanePadX;
+  final cutW = laneW - padX * 2;
+  final cutH = cutW * PhotoStripMetrics.cutAspectHw;
+  final photos = entry.photos.take(4).toList();
+  final count = photos.length;
+
+  // 글 카드(사진 2장일 때만): 글 → 없으면 활동 라벨.
+  var truncated = false;
+  List<String> cardLines = const [];
+  if (count == 2) {
+    final maxEm = (cutW - PhotoStripMetrics.textCardPad * 2) / PhotoStripMetrics.textCardEmMm;
+    var wrapped = wrapHandText(entry.text, maxEm: maxEm, maxLines: PhotoStripMetrics.textCardMaxLines);
+    if (wrapped.lines.isEmpty && entry.activities.isNotEmpty) {
+      wrapped = wrapHandText(entry.activities.join(' · '), maxEm: maxEm, maxLines: PhotoStripMetrics.textCardMaxLines);
+    }
+    cardLines = wrapped.lines;
+    truncated = wrapped.truncated;
+  }
+  final titleWrap = wrapHandText(
+    fourCutTitle(petName, entry.activities),
+    maxEm: cutW / PhotoStripMetrics.titleEmMm,
+    maxLines: 1,
+  );
+  truncated = truncated || titleWrap.truncated;
+
+  PhotoStripLane lane(double x0) {
+    final cuts = <PhotoStripCut>[];
+    for (var i = 0; i < 4; i++) {
+      final rect = MmRect(
+        x0 + padX,
+        paper.y + PhotoStripMetrics.lanePadTop + i * (cutH + PhotoStripMetrics.cutGap),
+        cutW,
+        cutH,
+      );
+      // 낙서는 왼쪽 띠 기준 컷 자리로 정하고 오른쪽 띠는 같은 만큼 옮긴다(같은 그림).
+      final dx = x0 - paper.x;
+      final doodles = [
+        for (final d in photoStripDoodles(entry.id, i, MmRect(rect.x - dx, rect.y, rect.width, rect.height)))
+          Doodle(
+            kind: d.kind,
+            tone: d.tone,
+            centerX: d.centerX + dx,
+            centerY: d.centerY,
+            sizeMm: d.sizeMm,
+            rotationDeg: d.rotationDeg,
+          ),
+      ];
+      FourCutDateCard dateCard() => FourCutDateCard(
+            rect: rect,
+            year: '${entry.date.year}',
+            date: stampDateLabel(entry.date),
+            weatherIcon: entry.weather == null
+                ? null
+                : WeatherIconSlot(weather: entry.weather!, centerX: rect.centerX, centerY: rect.y + rect.height * 0.8, sizeMm: 7),
+          );
+      if (i < count) {
+        cuts.add(PhotoStripCut(
+          index: i,
+          rect: rect,
+          tone: _stripTones[i],
+          photo: buildPhotoSlot(photos[i], rect, minDpi: minPhotoDpi),
+          doodles: doodles,
+        ));
+      } else if (i == 2) {
+        // 사진 2장: 셋째 컷 = 크림 글 카드.
+        cuts.add(PhotoStripCut(
+          index: i,
+          rect: rect,
+          tone: StripTone.cream,
+          textCard: FourCutTextCard(rect: rect, lines: cardLines, emMm: PhotoStripMetrics.textCardEmMm),
+          doodles: doodles,
+        ));
+      } else {
+        cuts.add(PhotoStripCut(index: i, rect: rect, tone: StripTone.cream, dateCard: dateCard(), doodles: doodles));
+      }
+    }
+    final cutsBottom = cuts.last.rect.bottom;
+    final titleRect = MmRect(x0 + padX, cutsBottom + PhotoStripMetrics.cutsToTitle, cutW, PhotoStripMetrics.titleHeight);
+    final dateRect = MmRect(x0 + padX, titleRect.bottom + PhotoStripMetrics.titleToDate, cutW, PhotoStripMetrics.dateHeight);
+    return PhotoStripLane(rect: MmRect(x0, paper.y, laneW, ph), cuts: cuts, titleRect: titleRect, dateRect: dateRect);
+  }
+
+  // 테이프: 인화지 위 가운데(인화지 기울기 + 살짝 더), 판 좌표로 돌려 둔다.
+  final (tapeX, tapeY) = rotatePoint(paper.centerX, paper.y + PhotoStripMetrics.tapeCenterFromTop,
+      PhotoStripMetrics.rotationDeg, paper.centerX, paper.centerY);
+  return PhotoStripPage(
+    pageNumber: 1,
+    diaryId: entry.id,
+    paper: paper,
+    rotationDeg: PhotoStripMetrics.rotationDeg,
+    lanes: [lane(paper.x), lane(paper.x + laneW)],
+    cutLineX: paper.centerX,
+    cutLineTop: paper.y + PhotoStripMetrics.cutLineInset,
+    cutLineBottom: paper.bottom - PhotoStripMetrics.cutLineInset,
+    title: titleWrap.lines.isEmpty ? '' : titleWrap.lines.single,
+    titleEmMm: PhotoStripMetrics.titleEmMm,
+    dateText: bookDotDate(entry.date),
+    tape: TapeStrip(
+      centerX: tapeX,
+      centerY: tapeY,
+      length: PhotoStripMetrics.tapeLength,
+      width: PhotoStripMetrics.tapeWidth,
+      rotationDeg: PhotoStripMetrics.rotationDeg + PhotoStripMetrics.tapeTiltDeg,
+    ),
+    truncated: truncated,
   );
 }

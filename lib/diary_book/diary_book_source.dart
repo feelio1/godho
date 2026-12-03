@@ -163,7 +163,7 @@ DiaryBookSource buildDiaryBookSource({
 
 /// 일기 한 장 보기 캐시 키 — 일기 글·날씨·활동·사진·판형·3:4 판·양식·렌더러
 /// 버전·용도(화면 보기/공유)가 같으면 같은 키. 양식마다 따로 재사용한다(6차 M-4).
-/// 이름은 네컷형 제목에만 쓰이므로 네컷형일 때만 키에 넣는다.
+/// 이름은 네컷형·사진관형 제목에만 쓰이므로 그 두 양식일 때만 키에 넣는다.
 String diaryPageCacheKey(
   BookDiaryEntry e,
   BookSpec spec, {
@@ -176,7 +176,7 @@ String diaryPageCacheKey(
     ..writeln('page-v$kBookRendererVersion')
     ..writeln(share ? 'share' : 'view')
     ..writeln(template.name)
-    ..writeln(template == DiaryPageTemplate.fourCut ? petName : '')
+    ..writeln(diaryPageTemplateUsesPetName(template) ? petName : '')
     ..writeln(canvas.cacheKey)
     ..writeln(spec.cacheKey)
     ..writeln(e.id)

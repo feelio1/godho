@@ -635,3 +635,113 @@ class FourCutPage extends BookPage {
   @override
   bool get hasLowResolutionPhoto => photos.any((p) => p.lowResolution);
 }
+
+// ── 사진관형(코드 이름 photoStrip) — 셀프사진관 네컷 인화지(세로 띠 2줄) ─────────
+
+/// 컷 바탕 톤(사진이 덜 차거나 사진을 못 읽었을 때 보이는 색) — 버터·연파랑·크림·연초록.
+enum StripTone { butter, blue, cream, mint }
+
+/// 손그림 낙서 종류 — 하트(선) 또는 반짝이(+).
+enum DoodleKind { heart, sparkle }
+
+/// 낙서 색 — 네이비·진한 버터·연파랑만.
+enum DoodleTone { navy, butter, blue }
+
+/// 컷 모서리의 손그림 낙서 하나 — 판 좌표(인화지 기울이기 전), 가운데·크기·기울기.
+class Doodle {
+  final DoodleKind kind;
+  final DoodleTone tone;
+  final double centerX;
+  final double centerY;
+  final double sizeMm;
+  final double rotationDeg;
+
+  const Doodle({
+    required this.kind,
+    required this.tone,
+    required this.centerX,
+    required this.centerY,
+    required this.sizeMm,
+    required this.rotationDeg,
+  });
+
+  MmRect get bounds => MmRect(centerX - sizeMm / 2, centerY - sizeMm / 2, sizeMm, sizeMm);
+}
+
+/// 띠 하나의 컷 하나 — 사진, 또는 크림 날짜 카드·글 카드. [rect]는 판 좌표(기울이기 전).
+class PhotoStripCut {
+  final int index;
+  final MmRect rect;
+  final StripTone tone;
+  final PhotoSlot? photo;
+  final FourCutDateCard? dateCard;
+  final FourCutTextCard? textCard;
+  final List<Doodle> doodles;
+
+  const PhotoStripCut({
+    required this.index,
+    required this.rect,
+    required this.tone,
+    this.photo,
+    this.dateCard,
+    this.textCard,
+    this.doodles = const [],
+  });
+}
+
+/// 세로 띠 하나 — 컷 4개 + 아래 손글씨 제목·날짜.
+class PhotoStripLane {
+  final MmRect rect;
+  final List<PhotoStripCut> cuts;
+  final MmRect titleRect;
+  final MmRect dateRect;
+
+  const PhotoStripLane({required this.rect, required this.cuts, required this.titleRect, required this.dateRect});
+}
+
+/// 사진관형 — 회백색 종이 위 흰 인화지(기울임·옅은 그림자)에 같은 띠 두 줄, 가운데
+/// 자르는 점선, 위 가운데 마스킹테이프. 좌표는 판 기준(인화지는 [paper] 가운데를 축으로
+/// [rotationDeg]만큼 돌려 그린다 — 띠·컷·낙서는 인화지와 같이 돈다, 테이프는 이미 돌린 좌표).
+class PhotoStripPage extends BookPage {
+  final String diaryId;
+  final MmRect paper;
+  final double rotationDeg;
+
+  /// 왼쪽·오른쪽 띠 — 오른쪽은 왼쪽을 가로로 옮긴 것(내용 같음).
+  final List<PhotoStripLane> lanes;
+
+  /// 가운데 자르는 점선(x, 위·아래 y).
+  final double cutLineX;
+  final double cutLineTop;
+  final double cutLineBottom;
+
+  /// 띠 아래 손글씨 제목(1줄, 넘치면 "…")과 글자 크기, 날짜("2026.12.03").
+  final String title;
+  final double titleEmMm;
+  final String dateText;
+
+  final TapeStrip tape;
+  final bool truncated;
+
+  const PhotoStripPage({
+    required int pageNumber,
+    required this.diaryId,
+    required this.paper,
+    required this.rotationDeg,
+    required this.lanes,
+    required this.cutLineX,
+    required this.cutLineTop,
+    required this.cutLineBottom,
+    required this.title,
+    required this.titleEmMm,
+    required this.dateText,
+    required this.tape,
+    required this.truncated,
+  }) : super(pageNumber);
+
+  @override
+  bool get textTruncated => truncated;
+
+  @override
+  bool get hasLowResolutionPhoto => lanes.first.cuts.any((c) => c.photo?.lowResolution ?? false);
+}

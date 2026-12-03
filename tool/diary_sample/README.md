@@ -2,7 +2,7 @@
 
 ## 앱 견본 그림일기 장 — `make_sample_page.dart`
 
-빈 일기 화면의 견본 그림일기 장(`assets/diary/sample_page.png`, 1x·2x)과 사진카드 견본 PNG를 만든다.
+빈 일기 화면의 견본 그림일기 장(`assets/diary/sample_page.png`, 1x·2x)과 사진카드·사진관(`sample_photo_strip.png`, 공유판) 견본 PNG를 만든다. 양식 견본은 앱 에셋이 아니다(기본 `build/diary_samples/`).
 
 ```bash
 dart run tool/diary_sample/make_sample_page.dart [양식 견본 폴더]

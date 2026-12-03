@@ -28,23 +28,29 @@ class DiaryPageTemplatePrefs {
   }
 }
 
-/// 이 일기에서 처음 보여 줄 양식 — 기억한 양식을 이 일기에서 쓸 수 있으면 그것,
-/// 아니면(사진이 모자람·기억 없음) 공책형.
-DiaryPageTemplate initialDiaryPageTemplate(DiaryPageTemplate? remembered, int photoCount) =>
-    remembered != null && diaryPageTemplateAvailable(remembered, photoCount) ? remembered : DiaryPageTemplate.notebook;
+/// 기억한 양식이 없을 때의 기본 양식 — 사진관형(사진관 지시서, 그 일기에서 못 쓰면 공책형).
+const DiaryPageTemplate kDefaultDiaryPageTemplate = DiaryPageTemplate.photoStrip;
+
+/// 이 일기에서 처음 보여 줄 양식 — 기억한 양식이 있으면 이 일기에서 쓸 수 있을 때 그것,
+/// 기억이 없으면 사진관형(사진 2장 이상일 때), 그 밖에는 공책형.
+DiaryPageTemplate initialDiaryPageTemplate(DiaryPageTemplate? remembered, int photoCount) {
+  final wanted = remembered ?? kDefaultDiaryPageTemplate;
+  return diaryPageTemplateAvailable(wanted, photoCount) ? wanted : DiaryPageTemplate.notebook;
+}
 
 /// 못 쓰는 양식 칩을 눌렀을 때의 회색 안내(공책형은 늘 쓸 수 있어 null).
 String? diaryPageTemplateUnavailableNotice(DiaryPageTemplate template) => switch (template) {
       DiaryPageTemplate.notebook => null,
       DiaryPageTemplate.polaroid => '사진이 1장 이상 있을 때 쓸 수 있어요',
-      DiaryPageTemplate.fourCut => '사진이 2장 이상 있을 때 쓸 수 있어요',
+      DiaryPageTemplate.fourCut || DiaryPageTemplate.photoStrip => '사진이 2장 이상 있을 때 쓸 수 있어요',
     };
 
-/// 칩 이름 — 폴라로이드형(코드 이름 polaroid)은 화면에서 "사진카드"로 부른다.
+/// 칩 이름 — 폴라로이드형(코드 이름 polaroid)은 "사진카드", 사진관형(photoStrip)은 "사진관".
 String diaryPageTemplateLabel(DiaryPageTemplate template) => switch (template) {
       DiaryPageTemplate.notebook => '공책',
       DiaryPageTemplate.polaroid => '사진카드',
       DiaryPageTemplate.fourCut => '네컷',
+      DiaryPageTemplate.photoStrip => '사진관',
     };
 
 /// 글이 잘린 양식을 보고 있을 때 이미지 아래 안내.

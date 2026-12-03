@@ -86,8 +86,8 @@ Future<void> shareDiaryPage(
   }
 }
 
-/// 일기 한 편의 그림일기 장 보기(4차 업데이트 K-2) — 위쪽 양식 고르기 칩(공책·
-/// 폴라로이드·네컷, 6차 M-4), 전체 화면 이미지(핀치 확대), 하단 [공유하기]·
+/// 일기 한 편의 그림일기 장 보기(4차 업데이트 K-2) — 위쪽 양식 고르기 칩(사진관·
+/// 네컷·사진카드·공책, 6차 M-4·사진관 지시서), 전체 화면 이미지(핀치 확대), 하단 [공유하기]·
 /// [그림일기 전체 보기]. 내 일기 한 장 보기라 미리보기 워터마크는 그리지 않는다.
 class DiaryPageScreen extends ConsumerStatefulWidget {
   final Diary diary;
@@ -105,7 +105,7 @@ class _DiaryPageScreenState extends ConsumerState<DiaryPageScreen> {
   DiaryPageTemplate? _remembered;
   bool _prefLoaded = false;
 
-  /// 이 화면에서 고른 양식(아직 안 골랐으면 null → 기억한 양식/공책형).
+  /// 이 화면에서 고른 양식(아직 안 골랐으면 null → 기억한 양식/사진관형/공책형).
   DiaryPageTemplate? _picked;
 
   /// 못 쓰는 양식 칩을 눌렀을 때의 회색 안내.
@@ -125,8 +125,12 @@ class _DiaryPageScreenState extends ConsumerState<DiaryPageScreen> {
     });
   }
 
-  String _petName() {
-    final pets = ref.watch(effectivePetsProvider).value ?? const [];
+  /// 이 일기의 반려동물 이름 — 목록을 아직 불러오는 중이면 null(빈 이름으로 한 번 그렸다가
+  /// 다시 그리지 않게 기다린다). 못 불러오면 빈 이름.
+  String? _petName() {
+    final petsAsync = ref.watch(effectivePetsProvider);
+    if (!petsAsync.hasValue && !petsAsync.hasError) return null;
+    final pets = petsAsync.value ?? const [];
     return pets.where((p) => diary.petIds.contains(p.id)).firstOrNull?.name ?? '';
   }
 
@@ -151,10 +155,11 @@ class _DiaryPageScreenState extends ConsumerState<DiaryPageScreen> {
     final photoCount = entryAsync?.value?.entry.photos.length;
     final ready = uid != null && _prefLoaded && photoCount != null;
     final template = ready ? (_picked ?? initialDiaryPageTemplate(_remembered, photoCount)) : DiaryPageTemplate.notebook;
-    // 이름은 네컷형 제목에만 쓴다 — 그때만 반려동물 목록을 읽는다.
-    final petName = ready && template == DiaryPageTemplate.fourCut ? _petName() : '';
+    // 이름은 네컷형·사진관형 제목에만 쓴다 — 그때만 반려동물 목록을 읽는다.
+    final pendingName = ready && diaryPageTemplateUsesPetName(template) ? _petName() : '';
+    final petName = pendingName ?? '';
     final args = (diary: diary, uid: uid ?? '', share: false, template: template, petName: petName);
-    final imagesAsync = ready ? ref.watch(diaryPageImagesProvider(args)) : null;
+    final imagesAsync = ready && pendingName != null ? ref.watch(diaryPageImagesProvider(args)) : null;
 
     Widget loading() => const Center(
       child: Column(
@@ -253,7 +258,10 @@ class _DiaryPageScreenState extends ConsumerState<DiaryPageScreen> {
               Expanded(
                 child: OutlinedButton.icon(
                   key: const ValueKey('diary_page_share'),
-                  onPressed: () => shareDiaryPage(context, ref, diary, template: template, petName: petName),
+                  // 이름을 불러오는 중이면 잠깐 막는다(제목에 이름 없이 공유되지 않게).
+                  onPressed: pendingName == null
+                      ? null
+                      : () => shareDiaryPage(context, ref, diary, template: template, petName: petName),
                   icon: const Icon(Icons.ios_share, size: 20),
                   label: const Text('공유하기'),
                 ),
@@ -278,7 +286,7 @@ class _DiaryPageScreenState extends ConsumerState<DiaryPageScreen> {
   }
 }
 
-/// 양식 고르기 칩 3개 — 작은 미리보기 그림 + 이름. 고른 칩은 네이비 테두리,
+/// 양식 고르기 칩 4개(사진관·네컷·사진카드·공책 순) — 작은 미리보기 그림 + 이름. 고른 칩은 네이비 테두리,
 /// 이 일기에서 못 쓰는 양식은 회색(눌러도 바뀌지 않고 아래에 안내만).
 class _TemplateChips extends StatelessWidget {
   final DiaryPageTemplate selected;
@@ -293,7 +301,7 @@ class _TemplateChips extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(AppSpacing.page, 12, AppSpacing.page, 0),
       child: Row(
         children: [
-          for (final (i, t) in DiaryPageTemplate.values.indexed) ...[
+          for (final (i, t) in kDiaryPageTemplateChipOrder.indexed) ...[
             if (i > 0) const SizedBox(width: 8),
             Expanded(
               child: _TemplateChip(
@@ -427,6 +435,31 @@ class _TemplateThumbPainter extends CustomPainter {
           Rect.fromLTWH(w * 0.2, h * 0.72, w * 0.6, 3),
           Paint()..color = available ? AppColors.butter : AppColors.borderCard,
         );
+      case DiaryPageTemplate.photoStrip:
+        // 회백색 종이 위 살짝 기운 흰 인화지 — 세로 띠 두 줄(컷 4개씩) + 위 테이프.
+        canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()..color = AppColors.softPanel);
+        canvas.save();
+        canvas.translate(w / 2, h / 2);
+        canvas.rotate(-0.044);
+        final paper = Rect.fromCenter(center: Offset.zero, width: w * 0.78, height: h * 0.88);
+        canvas.drawRect(paper, Paint()..color = Colors.white);
+        canvas.drawRect(paper, outline);
+        final laneW = paper.width / 2;
+        final cw = laneW - 3;
+        final ch = cw * 0.7;
+        for (var lane = 0; lane < 2; lane++) {
+          for (var r = 0; r < 4; r++) {
+            canvas.drawRect(
+              Rect.fromLTWH(paper.left + lane * laneW + 1.5, paper.top + 2.5 + r * (ch + 1.2), cw, ch),
+              photo,
+            );
+          }
+        }
+        canvas.drawRect(
+          Rect.fromCenter(center: Offset(0, paper.top), width: 9, height: 3),
+          Paint()..color = available ? AppColors.butter : AppColors.borderCard,
+        );
+        canvas.restore();
     }
   }
 

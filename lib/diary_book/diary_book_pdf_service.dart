@@ -163,6 +163,10 @@ List<String> bookLayoutPhotoIds(List<BookPage> pages) => <String>{
           PolaroidPage(:final photo) => [photo.photo.id],
           NotebookSheetPage(:final photos) => [for (final p in photos) p.photo.id],
           FourCutPage(:final photos) => [for (final p in photos) p.photo.id],
+          PhotoStripPage(:final lanes) => [
+              for (final c in lanes.first.cuts)
+                if (c.photo != null) c.photo!.photo.id,
+            ],
           _ => const <String>[],
         },
     }.toList();

@@ -201,7 +201,7 @@ void main() {
       final keys = {
         for (final t in DiaryPageTemplate.values) diaryPageCacheKey(e, BookSpec.a5, share: false, template: t),
       };
-      expect(keys, hasLength(3));
+      expect(keys, hasLength(DiaryPageTemplate.values.length));
       expect(
         diaryPageCacheKey(e, BookSpec.a5, share: true),
         isNot(diaryPageCacheKey(e, BookSpec.a5, share: false)),
@@ -453,8 +453,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    test('처음 양식: 기억한 양식을 쓸 수 있으면 그것, 아니면 공책형', () {
-      expect(initialDiaryPageTemplate(null, 3), DiaryPageTemplate.notebook);
+    test('처음 양식: 기억한 양식을 쓸 수 있으면 그것, 아니면 공책형(기억 없음 = 사진관형 — 사진관 지시서)', () {
+      expect(initialDiaryPageTemplate(null, 3), DiaryPageTemplate.photoStrip);
+      expect(initialDiaryPageTemplate(null, 1), DiaryPageTemplate.notebook);
       expect(initialDiaryPageTemplate(DiaryPageTemplate.polaroid, 1), DiaryPageTemplate.polaroid);
       expect(initialDiaryPageTemplate(DiaryPageTemplate.polaroid, 0), DiaryPageTemplate.notebook);
       expect(initialDiaryPageTemplate(DiaryPageTemplate.fourCut, 1), DiaryPageTemplate.notebook);
@@ -469,9 +470,10 @@ void main() {
       expect(await prefs.load(), DiaryPageTemplate.fourCut);
     });
 
-    testWidgets('기본은 공책형, 칩 3개(공책·사진카드·네컷), 못 쓰는 양식은 회색 안내만', (tester) async {
+    testWidgets('사진 1장이면 기본은 공책형, 칩 4개(사진관·네컷·사진카드·공책), 못 쓰는 양식은 회색 안내만', (tester) async {
       SharedPreferences.setMockInitialValues({});
       await pump(tester, _diary(photos: 1));
+      expect(find.text('사진관'), findsOneWidget);
       expect(find.text('공책'), findsOneWidget);
       expect(find.text('사진카드'), findsOneWidget);
       expect(find.text('폴라로이드'), findsNothing);

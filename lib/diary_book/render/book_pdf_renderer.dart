@@ -8,6 +8,9 @@ import '../book_input.dart';
 import '../book_layout.dart';
 import '../book_spec.dart';
 import '../page_templates.dart';
+import '../seeded.dart';
+
+export '../seeded.dart' show seededUnit, stableTextSeed;
 
 /// [BookLayout] → PDF. 배치는 레이아웃 엔진이 정한 mm 좌표를 그대로 옮겨
 /// 그리기만 한다(미리보기와 나중의 인쇄용 파일이 같은 렌더러를 쓴다).
@@ -85,6 +88,22 @@ class BookPalette {
   /// 아주 옅은 그림자(이 양식들 안에서만, 투명도 [kTemplateShadowOpacity] 이하로 얹는다).
   static const shadow = PdfColor.fromInt(0xFF3A3A3A);
 
+  // ── 사진관형(photoStrip) ──
+
+  /// 판 바탕 — 따뜻한 회백색 종이(견본 #F3EEE4).
+  static const stripPaper = PdfColor.fromInt(0xFFF3EEE4);
+
+  /// 컷 바탕 톤 — 연한 버터·연파랑·크림·연초록(사진을 못 읽었을 때 보인다).
+  static const stripButter = PdfColor.fromInt(0xFFFFF3C4);
+  static const stripBlue = PdfColor.fromInt(0xFFE1ECF8);
+  static const stripMint = PdfColor.fromInt(0xFFE4EFDF);
+
+  /// 가운데 자르는 점선(아주 옅은 회색).
+  static const cutLine = PdfColor.fromInt(0xFFD6D6D3);
+
+  /// 낙서 진한 버터(하트·반짝이).
+  static const butterDeep = PdfColor.fromInt(0xFFDDB23F);
+
   /// 양식 장식·글씨에 쓰는 색 전부(테스트가 빨강·주황·분홍 계열이 없는지 확인한다).
   static const templateColors = [
     navy,
@@ -111,6 +130,12 @@ class BookPalette {
     muted,
     placeholder,
     shareFooter,
+    stripPaper,
+    stripButter,
+    stripBlue,
+    stripMint,
+    cutLine,
+    butterDeep,
   ];
 }
 
@@ -143,27 +168,6 @@ const double kHandJitterOffsetMm = 0.8;
 const double kHandJitterRotationDeg = 4;
 const double kHandJitterScale = 0.07;
 
-/// 문자열의 안정적인 씨앗값(FNV-1a 32비트) — 실행마다 달라지는 hashCode 대신.
-int stableTextSeed(String text) {
-  var h = 0x811c9dc5;
-  for (final unit in text.codeUnits) {
-    h ^= unit;
-    h = (h * 0x01000193) & 0xFFFFFFFF;
-  }
-  return h;
-}
-
-/// 씨앗값·순번·종류로 정해지는 0~1 값(같은 입력 → 항상 같은 값).
-double seededUnit(int seed, int index, int salt) {
-  var x = (seed ^ ((index + 1) * 0x9E3779B1) ^ ((salt + 1) * 0x85EBCA77)) & 0xFFFFFFFF;
-  x ^= x >> 16;
-  x = (x * 0x7feb352d) & 0xFFFFFFFF;
-  x ^= x >> 15;
-  x = (x * 0x846ca68b) & 0xFFFFFFFF;
-  x ^= x >> 16;
-  return x / 0xFFFFFFFF;
-}
-
 /// [seed](일기 id + 글 자리)의 [index]번째 글자 흔들림 — 위치 ±0.8mm, 기울기 ±4°,
 /// 크기 ±7%. 같은 일기는 항상 같은 그림이 된다(캐시 해시 그대로 유효).
 HandJitter handJitter(int seed, int index) => HandJitter(
@@ -177,7 +181,8 @@ const double _mm = PdfPageFormat.mm;
 
 /// 렌더러 버전 — 그리는 방식이 바뀌면 올려서 캐시된 미리보기를 무효화한다.
 /// 9: 인쇄용 출력(도련·무선 표지 펼침면) 추가(9차).
-const int kBookRendererVersion = 9;
+/// 10: 사진관형(photoStrip) 양식 추가.
+const int kBookRendererVersion = 10;
 
 /// 무선 표지 책등이 이 폭(mm)보다 좁으면 책등에 글자를 넣지 않는다.
 const double kSpineTextMinMm = 6;
@@ -284,7 +289,11 @@ Future<Uint8List> renderBookCoverSpreadPdf(
 
 /// 처음부터 3:4 판 좌표로 배치되는 양식 쪽(폴라로이드형·네컷형).
 bool isTemplatePage(BookPage page) =>
-    page is PolaroidPage || page is FourCutPage || page is NotebookSheetPage || page is NotebookSheetContinuationPage;
+    page is PolaroidPage ||
+    page is FourCutPage ||
+    page is PhotoStripPage ||
+    page is NotebookSheetPage ||
+    page is NotebookSheetContinuationPage;
 
 /// mm(왼쪽 위 원점) 좌표로 그리는 캔버스 — pdf 캔버스는 왼쪽 아래 원점·pt.
 class _MmCanvas {
@@ -520,6 +529,7 @@ class _Renderer {
         _summary(page, overlays);
       case PolaroidPage():
       case FourCutPage():
+      case PhotoStripPage():
       case NotebookSheetPage():
       case NotebookSheetContinuationPage():
         return templatePage(page, kDiaryPageCanvas);
@@ -581,21 +591,31 @@ class _Renderer {
   /// 사진 한 칸 — 엔진이 정한 crop 영역만 칸에 보이게 확대·이동 후 잘라낸다.
   pw.Widget _photo(PhotoSlot slot, double radiusMm) => _at(slot.rect, _photoContent(slot, radiusMm));
 
-  pw.Widget _photoContent(PhotoSlot slot, double radiusMm) {
+  /// 사진 바이트 → 이미지(못 읽으면 null).
+  pw.ImageProvider? _loadImage(String photoId) {
+    final bytes = loadPhoto(photoId);
+    if (bytes == null) return null;
+    try {
+      return pw.MemoryImage(bytes);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// [preloaded]면 그 이미지를 쓴다(사진관형 — 두 띠가 같은 사진을 한 번만 읽고 PDF에도
+  /// 한 번만 넣는다). [missing]은 사진을 못 읽었을 때 칸 색.
+  pw.Widget _photoContent(
+    PhotoSlot slot,
+    double radiusMm, {
+    pw.ImageProvider? preloaded,
+    PdfColor missing = BookPalette.placeholder,
+  }) {
     final w = slot.rect.width * _mm;
     final h = slot.rect.height * _mm;
     pw.Widget content;
-    final bytes = loadPhoto(slot.photo.id);
-    pw.ImageProvider? image;
-    if (bytes != null) {
-      try {
-        image = pw.MemoryImage(bytes);
-      } catch (_) {
-        image = null;
-      }
-    }
+    final image = preloaded ?? _loadImage(slot.photo.id);
     if (image == null) {
-      content = pw.Container(color: BookPalette.placeholder);
+      content = pw.Container(color: missing);
     } else if (slot.crop.width >= 1 && slot.crop.height >= 1) {
       content = pw.Image(image, width: w, height: h, fit: pw.BoxFit.cover);
     } else {
@@ -787,6 +807,8 @@ class _Renderer {
         _fourCut(page, canvas, painters, overlays);
         // 네이비 바탕 위라 회색 대신 옅은 네이비.
         footerColor = BookPalette.navyLight;
+      case PhotoStripPage():
+        _photoStrip(page, canvas, painters, overlays, tops);
       default:
         throw StateError('not a template page: ${page.runtimeType}');
     }
@@ -1356,6 +1378,172 @@ class _Renderer {
       overlays.add(_handText(lineRect, page.line!, _hand(page.lineEmMm * _mm, BookPalette.polaroidWhite),
           _seed(page.diaryId, 'four-line')));
     }
+  }
+
+  // ── 사진관형(photoStrip) ──
+
+  PdfColor _stripTone(StripTone tone) => switch (tone) {
+    StripTone.butter => BookPalette.stripButter,
+    StripTone.blue => BookPalette.stripBlue,
+    StripTone.cream => BookPalette.cream,
+    StripTone.mint => BookPalette.stripMint,
+  };
+
+  PdfColor _doodleColor(DoodleTone tone) => switch (tone) {
+    DoodleTone.navy => BookPalette.navy,
+    DoodleTone.butter => BookPalette.butterDeep,
+    DoodleTone.blue => BookPalette.stickerBlue,
+  };
+
+  /// 틀 기준 위치로 옮긴 위젯.
+  pw.Widget _relAt(MmRect r, MmRect frame, pw.Widget child) => pw.Positioned(
+    left: (r.x - frame.x) * _mm,
+    top: (r.y - frame.y) * _mm,
+    child: pw.SizedBox(width: r.width * _mm, height: r.height * _mm, child: child),
+  );
+
+  pw.Widget _fit(pw.Widget child) => pw.FittedBox(fit: pw.BoxFit.scaleDown, child: child);
+
+  /// 손그림 낙서 — 하트(선) 또는 반짝이(+), [ox]/[oy]만큼 옮긴 좌표(틀 기준)로.
+  void _doodle(_MmCanvas c, Doodle d, double ox, double oy) {
+    final a = d.rotationDeg * math.pi / 180;
+    final s = d.sizeMm;
+    final cx = d.centerX - ox;
+    final cy = d.centerY - oy;
+    (double, double) at(double dx, double dy) =>
+        (cx + dx * math.cos(a) - dy * math.sin(a), cy + dx * math.sin(a) + dy * math.cos(a));
+    final color = _doodleColor(d.tone);
+    c.g
+      ..setLineCap(PdfLineCap.round)
+      ..setLineJoin(PdfLineJoin.round);
+    switch (d.kind) {
+      case DoodleKind.heart:
+        final tip = at(0, 0.4 * s);
+        final top = at(0, -0.16 * s);
+        final l1 = at(-0.56 * s, 0.04 * s);
+        final l2 = at(-0.46 * s, -0.48 * s);
+        final r1 = at(0.46 * s, -0.48 * s);
+        final r2 = at(0.56 * s, 0.04 * s);
+        c.moveTo(tip.$1, tip.$2);
+        c.curveTo(l1.$1, l1.$2, l2.$1, l2.$2, top.$1, top.$2);
+        c.curveTo(r1.$1, r1.$2, r2.$1, r2.$2, tip.$1, tip.$2);
+        c.stroke(color, math.max(0.35, s * 0.1));
+      case DoodleKind.sparkle:
+        final arm = s / 2;
+        final (x1, y1) = at(-arm, 0);
+        final (x2, y2) = at(arm, 0);
+        final (x3, y3) = at(0, -arm);
+        final (x4, y4) = at(0, arm);
+        c.line(x1, y1, x2, y2);
+        c.line(x3, y3, x4, y4);
+        c.stroke(color, s * 0.15);
+    }
+    c.g
+      ..setLineCap(PdfLineCap.butt)
+      ..setLineJoin(PdfLineJoin.miter);
+  }
+
+  /// 사진관형 — 회백색 종이 위 흰 인화지(기울임·옅은 그림자), 같은 띠 두 줄, 가운데 자르는
+  /// 점선, 컷 모서리 낙서, 띠 아래 손글씨 제목·날짜, 위 가운데 마스킹테이프.
+  void _photoStrip(
+    PhotoStripPage page,
+    DiaryPageCanvas canvas,
+    List<void Function(_MmCanvas)> painters,
+    List<pw.Widget> overlays,
+    List<void Function(_MmCanvas)> tops,
+  ) {
+    painters.add((c) => c.fillRect(MmRect(0, 0, canvas.widthMm, canvas.heightMm), BookPalette.stripPaper));
+    final f = page.paper;
+    final cuts = [for (final lane in page.lanes) ...lane.cuts];
+    // 두 띠가 같은 사진을 쓰니 한 번만 읽는다.
+    final images = <String, pw.ImageProvider?>{};
+    for (final cut in page.lanes.first.cuts) {
+      final id = cut.photo?.photo.id;
+      if (id != null) images[id] = _loadImage(id);
+    }
+
+    final children = <pw.Widget>[];
+    for (final cut in cuts) {
+      final slot = cut.photo;
+      if (slot != null) {
+        final image = images[slot.photo.id];
+        if (image != null) {
+          children.add(pw.Positioned(
+            left: (slot.rect.x - f.x) * _mm,
+            top: (slot.rect.y - f.y) * _mm,
+            child: _photoContent(slot, 0, preloaded: image),
+          ));
+        }
+      }
+      final date = cut.dateCard;
+      if (date != null) {
+        final r = date.rect;
+        children
+          ..add(_relAt(MmRect(r.x, r.y + r.height * 0.14, r.width, r.height * 0.14), f,
+              _fit(pw.Text(date.year, style: _label(7.5, BookPalette.navy)))))
+          ..add(_relAt(MmRect(r.x + 4, r.y + r.height * 0.3, r.width - 8, r.height * 0.36), f,
+              _fit(_handRun(date.date, _hand(r.height * 0.36 * _mm, BookPalette.navy), _seed(page.diaryId, 'strip-date')))));
+      }
+      final text = cut.textCard;
+      if (text != null && text.lines.isNotEmpty) {
+        final r = text.rect;
+        const pad = PhotoStripMetrics.textCardPad;
+        final lineH = text.emMm * 1.3;
+        final top = r.y + (r.height - lineH * text.lines.length) / 2;
+        for (final (i, line) in text.lines.indexed) {
+          children.add(_relAt(MmRect(r.x + pad, top + lineH * i, r.width - pad * 2, lineH), f,
+              _fit(_handRun(line, _hand(text.emMm * _mm, BookPalette.pencil), _seed(page.diaryId, 'strip-card$i')))));
+        }
+      }
+    }
+    for (final lane in page.lanes) {
+      if (page.title.isNotEmpty) {
+        children.add(_relAt(lane.titleRect, f,
+            _fit(_handRun(page.title, _hand(page.titleEmMm * _mm, BookPalette.navy), _seed(page.diaryId, 'strip-title')))));
+      }
+      children.add(_relAt(lane.dateRect, f, _fit(pw.Text(page.dateText, style: _label(8, BookPalette.muted)))));
+    }
+    // 낙서는 사진 위(컷 모서리)에 — 틀 안 맨 위 층.
+    children.add(pw.CustomPaint(
+      size: PdfPoint(f.width * _mm, f.height * _mm),
+      painter: (g, size) {
+        final c = _MmCanvas(g, f.height);
+        for (final cut in cuts) {
+          for (final d in cut.doodles) {
+            _doodle(c, d, f.x, f.y);
+          }
+        }
+      },
+    ));
+
+    overlays.add(_tiltedGroup(f, page.rotationDeg, (c, w, h) {
+      c.withOpacity(kTemplateShadowOpacity, () {
+        c.fillRect(MmRect(0.8, 1.2, w, h), BookPalette.shadow);
+      });
+      c.fillRect(MmRect(0, 0, w, h), BookPalette.polaroidWhite);
+      c.g.drawRect(c.x(0), c.y(h), w * _mm, h * _mm);
+      c.stroke(BookPalette.polaroidEdge, 0.15);
+      // 가운데 자르는 점선.
+      final x = page.cutLineX - f.x;
+      c.g.setLineDashPattern([1.4 * _mm, 1.2 * _mm]);
+      c.line(x, page.cutLineTop - f.y, x, page.cutLineBottom - f.y);
+      c.stroke(BookPalette.cutLine, 0.22);
+      c.g.setLineDashPattern();
+      for (final cut in cuts) {
+        final r = MmRect(cut.rect.x - f.x, cut.rect.y - f.y, cut.rect.width, cut.rect.height);
+        c.fillRect(r, cut.dateCard != null || cut.textCard != null ? BookPalette.cream : _stripTone(cut.tone));
+        final icon = cut.dateCard?.weatherIcon;
+        if (icon != null) {
+          _lineWeatherIcon(
+            c,
+            WeatherIconSlot(weather: icon.weather, centerX: icon.centerX - f.x, centerY: icon.centerY - f.y, sizeMm: icon.sizeMm),
+            BookPalette.navy,
+          );
+        }
+      }
+    }, children));
+
+    tops.add((c) => _tape(c, page.tape, _seed(page.diaryId, 'strip-tape')));
   }
 
   // ── 선으로 그린 날씨 아이콘(양식용) ──

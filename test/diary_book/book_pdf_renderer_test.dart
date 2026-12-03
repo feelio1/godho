@@ -111,7 +111,7 @@ void main() {
         SummaryPage() => [page.periodLabel, ...page.topActivities.map((a) => a.label)],
         MemoPage() => const <String>[],
         // 일기 한 장 양식 쪽(6차)은 책에 들어가지 않는다.
-        PolaroidPage() || FourCutPage() || NotebookSheetPage() || NotebookSheetContinuationPage() => const <String>[],
+        PolaroidPage() || FourCutPage() || PhotoStripPage() || NotebookSheetPage() || NotebookSheetContinuationPage() => const <String>[],
       },
       for (final page in layout.pages) ?page.pageLabel,
     ];
